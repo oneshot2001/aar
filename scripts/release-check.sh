@@ -11,6 +11,7 @@ run python3 -B -m pyref.kat --slice all
 run python3 -B -m pyref.schema_kat
 run bun test demo/ep/wire-builder.golden.test.ts
 run bun test demo/ep/wire-builder.realclock.test.ts
+run bun test ./demo/ep/producer.test.ts ./demo/ep/journal.test.ts ./demo/ep/authorization.test.ts ./demo/ep/command-manifest.test.ts ./demo/keys/keys.test.ts ./demo/keys/mediator.test.ts ./demo/anchor/log.test.ts ./demo/run-scenario.test.ts ./demo/hygiene-sweep.test.ts ./demo/preflight/index.test.ts
 run bun test adapters
 run bun test demo/witness
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
