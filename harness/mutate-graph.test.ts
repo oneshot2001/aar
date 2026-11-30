@@ -41,3 +41,18 @@ test("commitment relink: an attempt citing another authorization keeps its value
   expect(commitment(attempt(bundle, "eligible_for_dispatch"))).toBe(toHex(decision(permit(bundle)).decision_commitment as Uint8Array));
   expect(commitment(attempt(bundle, "eligible_for_dispatch"))).not.toBe(old);
 });
+
+test("a no-op delegation mutation returns", () => {
+  const child = Bun.spawnSync(["bun", "-e", `
+    import { decodeCbor, encodeCbor } from "./harness/cbor";
+    import { buildFixtures } from "./harness/fixtures";
+    import { mutateEmbeddedDelegation } from "./harness/mutate-graph";
+    import { verifyBundle } from "./harness/verifier";
+    const bundle = decodeCbor(buildFixtures().kats.find((item) => item.filename === "bundle-valid-subset").bytes, { strict: true });
+    mutateEmbeddedDelegation(bundle, () => {});
+    if (verifyBundle(encodeCbor(bundle), { evaluationTime: 1735689800 }).result !== "conformant") process.exit(1);
+    console.log("conformant");
+  `], { cwd: `${import.meta.dir}/..`, timeout: 15000 });
+  expect(child.exitCode).toBe(0);
+  expect(child.stdout.toString()).toBe("conformant\n");
+});

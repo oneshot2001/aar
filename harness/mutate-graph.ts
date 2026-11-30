@@ -37,6 +37,7 @@ export function mutateEmbeddedDelegation(bundle: Obj, mutation: (value: Obj) => 
   decision.delegation_id = delegation.delegation_id!;
   decision.decision_commitment = domainHash("AAR-DECISION-RECORD-v1", Object.fromEntries(Object.entries(decision).filter(([key]) => key !== "decision_commitment")));
   const replacement = replaceReceipt(bundle, authorizationEnvelope, nextAuthorization);
+  if (toHex(payload(replacement).receipt_id as Uint8Array) === toHex(oldAuthorization.receipt_id as Uint8Array)) return;
 
   const replacements = new Map([[toHex(oldAuthorization.receipt_id as Uint8Array), payload(replacement).receipt_id as Uint8Array]]);
   const commitments: Commitments = new Map();
