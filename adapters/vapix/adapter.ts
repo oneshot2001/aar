@@ -6,6 +6,7 @@ import { decodeCbor, encodeCbor, equalBytes, toHex } from "../../harness/cbor";
 import { hash } from "../../harness/crypto";
 import { assertVapixConfig, type VapixDependencies, type VapixPosition, type VapixPositionTolerance, type VapixRuntimeConfig } from "./config";
 import { DigestHttpClient, DigestTransportError, type DigestResponse } from "./digest";
+import { applicationStatus, parsePosition } from "./reply";
 
 type Obj = Record<string, CborValue>;
 
@@ -29,27 +30,6 @@ const EMPTY_DIGEST = hash(new Uint8Array());
 
 function object(value: CborValue | undefined): value is Obj {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) && !(value instanceof Map);
-}
-
-function responseText(response: DigestResponse): string {
-  return new TextDecoder("utf8", { fatal: false }).decode(response.body);
-}
-
-function applicationStatus(response: DigestResponse): string {
-  if (response.status < 200 || response.status >= 300) return `http_rejected_${response.status}`;
-  const text = responseText(response).trim();
-  if (/^(?:error\s*[:=]|error\b|failed\b)/i.test(text) || /(?:^|\n)error\s*=/i.test(text)) return "vapix_application_error";
-  return "ok";
-}
-
-function parsePosition(response: DigestResponse): VapixPosition | undefined {
-  if (applicationStatus(response) !== "ok") return undefined;
-  const values = Object.fromEntries(responseText(response).split(/\r?\n/).filter(Boolean).map((line) => {
-    const at = line.indexOf("=");
-    return at < 1 ? [line.trim().toLowerCase(), ""] : [line.slice(0, at).trim().toLowerCase(), line.slice(at + 1).trim()];
-  }));
-  const position = { pan: Number(values.pan), tilt: Number(values.tilt), zoom: Number(values.zoom) };
-  return Object.values(position).every(Number.isFinite) ? position : undefined;
 }
 
 function within(actual: VapixPosition, expected: VapixPosition, tolerance: VapixPositionTolerance): boolean {

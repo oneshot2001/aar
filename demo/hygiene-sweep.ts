@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
+import { isatty } from "node:tty";
 
 export interface HygieneSweepOptions {
   readonly canary: string;
@@ -15,6 +16,13 @@ export interface HygieneSweepOptions {
   readonly hashOnlyRoots?: readonly string[];
   readonly digestUsername?: string;
   readonly digestRealm?: string;
+  /**
+   * CLI: roots are walked as supplied, never lexically normalized, so the filesystem resolves `..` and a printed
+   * path keeps every character of the supplied spelling (a trailing `/` can be the last character of a Base64 form).
+   * A missing root, a descendant raising ENOENT, or a root that is neither a file nor a directory fails the sweep
+   * instead of being skipped.
+   */
+  readonly strictRoots?: boolean;
 }
 
 export interface HygieneHit {
@@ -52,24 +60,28 @@ export function canaryTransforms(options: Pick<HygieneSweepOptions, "canary" | "
   return new Map([...values].map(([name, value]) => [name, new TextEncoder().encode(value)]));
 }
 
-async function filesUnder(path: string): Promise<string[]> {
+async function filesUnder(path: string, strict = false, isRoot = true): Promise<string[]> {
   const info = await stat(path);
   if (info.isFile()) return [path];
-  if (!info.isDirectory()) return [];
+  if (!info.isDirectory()) {
+    if (strict && isRoot) throw new Error(`root is neither a regular file nor a directory: ${path}`);
+    return [];
+  }
   const entries = await readdir(path, { withFileTypes: true });
+  const child = (name: string): string => strict ? `${path.endsWith("/") ? path : `${path}/`}${name}` : resolve(path, name);
   const nested = await Promise.all(entries
     .filter((entry) => !(entry.isDirectory() && SKIP_DIRECTORIES.has(entry.name)))
-    .map((entry) => filesUnder(resolve(path, entry.name))));
+    .map((entry) => filesUnder(child(entry.name), strict, false)));
   return nested.flat();
 }
 
 export async function sweepCanary(options: HygieneSweepOptions): Promise<HygieneHit[]> {
   const transforms = canaryTransforms(options);
   const collect = async (rawRoots: readonly string[]): Promise<Set<string>> => {
-    const roots = [...new Set(rawRoots.map((root) => resolve(root)))];
+    const roots = [...new Set(options.strictRoots ? rawRoots : rawRoots.map((root) => resolve(root)))];
     const groups = await Promise.all(roots.map(async (root) => {
-      try { return await filesUnder(root); } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      try { return await filesUnder(root, options.strictRoots); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT" && !options.strictRoots) return [];
         throw error;
       }
     }));
@@ -93,24 +105,77 @@ export async function sweepCanary(options: HygieneSweepOptions): Promise<Hygiene
   return hits;
 }
 
-function option(name: string): string | undefined {
-  const index = process.argv.indexOf(name);
-  return index < 0 ? undefined : process.argv[index + 1];
+const USAGE = "usage: printf '%s\\n' \"$CANARY\" | bun run demo/hygiene-sweep.ts [--username U --realm R] [--root PATH ...]\n"
+  + "The canary is read from stdin (not a terminal); exactly one final LF is removed. --canary is retired.";
+
+function usage(): never {
+  process.stderr.write(`${USAGE}\n`);
+  process.exit(2);
 }
 
-function repeated(name: string): string[] {
-  return process.argv.flatMap((value, index) => value === name && process.argv[index + 1] ? [process.argv[index + 1]!] : []);
+// Validates the whole command line before stdin is read or any root is walked.
+function parseArgs(argv: readonly string[]): { roots: string[]; username?: string; realm?: string } {
+  const roots: string[] = [];
+  const named: { username?: string; realm?: string } = {};
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i]!;
+    if (flag !== "--root" && flag !== "--username" && flag !== "--realm") usage();
+    const value = argv[i + 1];
+    if (!value || value.startsWith("--")) usage();
+    i++;
+    if (flag === "--root") roots.push(value);
+    else named[flag === "--username" ? "username" : "realm"] = value;
+  }
+  // Digest HA1 needs both; one alone would silently skip both HA1 checks.
+  if ((named.username === undefined) !== (named.realm === undefined)) usage();
+  return { roots, ...named };
 }
 
 if (import.meta.main) {
-  const canary = option("--canary");
-  if (!canary) throw new Error("usage: bun run demo/hygiene-sweep.ts --canary VALUE [--username U --realm R] [--root PATH ...]");
-  const roots = repeated("--root");
-  const hits = await sweepCanary({ canary, roots: roots.length ? roots : [process.cwd()], digestUsername: option("--username"), digestRealm: option("--realm") });
+  const args = parseArgs(process.argv.slice(2));
+  if (isatty(0)) usage();
+  let input: string;
+  try {
+    input = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await Bun.stdin.bytes());
+  } catch {
+    usage();
+  }
+  const canary = input.endsWith("\n") ? input.slice(0, -1) : input;
+  if (!canary) usage();
+  // Every form the sweep searches for (literal, Base64, percent-encoded, the hashes, and the Digest HA1 forms when
+  // --username and --realm are given) is replaced wherever a path is printed. Forms are decoded losslessly (a leading
+  // U+FEFF is kept). Every occurrence of every form is found in the original text, and overlapping matches merge into
+  // one marker: replacing one match and resuming after it would leave the rest of an overlapping form readable
+  // (canary "s3cc" in "s3cczNjYw==" would print "[canary]zNjYw==", from which the secret is recoverable).
+  const forms = [...canaryTransforms({ canary, digestUsername: args.username, digestRealm: args.realm }).values()]
+    .map((needle) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(needle));
+  const redact = (text: string): string => {
+    const spans: [number, number][] = [];
+    for (const form of forms) for (let at = text.indexOf(form); at >= 0; at = text.indexOf(form, at + 1)) spans.push([at, at + form.length]);
+    spans.sort((a, b) => a[0] - b[0]);
+    const merged: [number, number][] = [];
+    for (const [start, end] of spans) {
+      const last = merged.at(-1);
+      if (last && start < last[1]) last[1] = Math.max(last[1], end);
+      else merged.push([start, end]);
+    }
+    let out = "";
+    let cursor = 0;
+    for (const [start, end] of merged) { out += `${text.slice(cursor, start)}[canary]`; cursor = end; }
+    return out + text.slice(cursor);
+  };
+  const roots = args.roots.length ? args.roots : [process.cwd()];
+  let hits: HygieneHit[];
+  try {
+    hits = await sweepCanary({ canary, roots, digestUsername: args.username, digestRealm: args.realm, strictRoots: true });
+  } catch (error) {
+    process.stderr.write(`sweep incomplete: ${redact(error instanceof Error ? error.message : String(error))}\n`);
+    process.exit(3);
+  }
   if (hits.length) {
-    for (const hit of hits) console.error(`${hit.transform}: ${hit.path}`);
+    for (const hit of hits) process.stderr.write(`${hit.transform}: ${redact(hit.path)}\n`);
     process.exitCode = 1;
   } else {
-    console.log(`secret hygiene sweep clean across ${roots.length || 1} root(s)`);
+    console.log(`secret hygiene sweep clean across ${roots.length} root(s)`);
   }
 }
