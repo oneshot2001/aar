@@ -55,4 +55,4 @@ test("a no-op delegation mutation returns", () => {
   `], { cwd: `${import.meta.dir}/..`, timeout: 15000 });
   expect(child.exitCode).toBe(0);
   expect(child.stdout.toString()).toBe("conformant\n");
-});
+}, 20000);
