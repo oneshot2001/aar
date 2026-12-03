@@ -2,6 +2,7 @@
 // Runs the real entrypoints as subprocesses (the hook surface), isolated via AAR_L2_DIR.
 import { describe, expect, test, beforeAll } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync, cpSync, unlinkSync, existsSync, statSync, rmSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CborValue } from "./lib";
@@ -51,6 +52,56 @@ describe("l2 emitter", () => {
         });
         expect(proc.exitCode).toBe(0);
         expect(existsSync(fresh)).toBe(false);
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test("close ignores a non-text session_id on an initialized recorder", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "aar-l2-close-initialized-"));
+    const recorderBase = join(scratch, "recorder");
+    const session = "test-session-close-initialized";
+    const sidHex = (require("node:crypto") as typeof import("node:crypto"))
+      .createHash("sha256").update(session).digest("hex").slice(0, 32);
+    const dir = join(recorderBase, "sessions", sidHex);
+    const runInitialized = (script: string, event: Record<string, unknown>): void => {
+      const proc = Bun.spawnSync(["bun", "run", join(here, script)], {
+        stdin: Buffer.from(JSON.stringify(event)),
+        env: { ...process.env, AAR_L2_DIR: recorderBase },
+      });
+      expect(proc.exitCode).toBe(0);
+    };
+    const snapshot = (): Map<string, Buffer | null> => {
+      const paths = new Map<string, Buffer | null>();
+      const visit = (relative: string): void => {
+        for (const entry of readdirSync(join(recorderBase, relative), { withFileTypes: true })) {
+          const path = join(relative, entry.name);
+          if (entry.isDirectory()) {
+            paths.set(path, null);
+            visit(path);
+          } else {
+            paths.set(path, readFileSync(join(recorderBase, path)));
+          }
+        }
+      };
+      visit("");
+      return paths;
+    };
+    try {
+      expect(existsSync(recorderBase)).toBe(false);
+      runInitialized("recorder.ts", {
+        session_id: session, hook_event_name: "PostToolUse", tool_name: "Bash",
+        tool_input: { command: "pwd" }, tool_response: { stdout: "/tmp" },
+      });
+      runInitialized("recorder.ts", { session_id: session });
+      expect(existsSync(join(dir, "receipts.hexl"))).toBe(true);
+      expect(existsSync(join(dir, "errors.log"))).toBe(true);
+      expect(existsSync(join(recorderBase, "errors.log"))).toBe(false);
+      const initial = snapshot();
+      for (const sessionId of [123, true, [1], { a: 1 }, "", "s\ud800"]) {
+        runInitialized("close.ts", { session_id: sessionId });
+        expect(snapshot()).toEqual(initial);
       }
     } finally {
       rmSync(scratch, { recursive: true, force: true });
