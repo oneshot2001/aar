@@ -636,3 +636,37 @@ describe("l2 emitter", () => {
     }
   });
 });
+
+test("a signature of the wrong length is rejected, not verified", async () => {
+  const lib = await import("./lib");
+  for (const target of ["receipt", "close"] as const) {
+    const filename = target === "receipt" ? "receipts.hexl" : "close.hex";
+    const index = target === "receipt" ? 1 : 0;
+    const lines = readFileSync(join(sessionPath(), filename), "utf8").trim().split("\n");
+    const envelope = lib.decodeCbor(lib.fromHex(lines[index]!)) as CborValue[];
+    const cose = lib.decodeCbor(envelope[1] as Uint8Array) as CborValue[];
+    const signature = cose[3] as Uint8Array;
+    for (const replacement of [
+      new Uint8Array(),
+      signature.slice(0, 63),
+      new Uint8Array([...signature, signature[0]!]),
+    ]) {
+      const dir = mkdtempSync(join(base, `aar-l2-${target}-signature-${replacement.length}-`));
+      try {
+        cpSync(sessionPath(), dir, { recursive: true });
+        const changed = [...lines];
+        changed[index] = lib.toHex(lib.encodeCbor([
+          envelope[0]!, lib.encodeCbor([cose[0]!, cose[1]!, cose[2]!, replacement]),
+        ]));
+        writeFileSync(join(dir, filename), changed.join("\n") + "\n");
+        const result = verify(dir);
+        expect(result.code).toBe(1);
+        expect(result.out).toBe(target === "receipt"
+          ? "nonconformant cose/receipt-signature — receipt index 1\n"
+          : "nonconformant cose/close-signature — session-close\n");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }
+});
