@@ -670,3 +670,52 @@ test("a signature of the wrong length is rejected, not verified", async () => {
     }
   }
 });
+
+test("a later close leaves a closed session byte for byte", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "aar-l2-later-close-"));
+  try {
+    const recorderBase = join(scratch, "recorder");
+    const session = "test-session-later-close";
+    const sidHex = (require("node:crypto") as typeof import("node:crypto"))
+      .createHash("sha256").update(session).digest("hex").slice(0, 32);
+    const dir = join(recorderBase, "sessions", sidHex);
+    const start = Math.floor(Date.now() / 1000) - 600;
+    const preload = join(scratch, "clock.ts");
+    writeFileSync(preload, "Date.now = () => Number(process.env.AAR_TEST_NOW_MS);\n");
+    const runAt = (script: string, event: Record<string, unknown>, timestamp: number): void => {
+      const proc = Bun.spawnSync(["bun", "run", "--preload", preload, join(here, script)], {
+        stdin: Buffer.from(JSON.stringify(event)),
+        env: { ...process.env, AAR_L2_DIR: recorderBase, AAR_TEST_NOW_MS: String(timestamp * 1000) },
+      });
+      expect(proc.exitCode).toBe(0);
+    };
+    const snapshot = (): Map<string, Buffer | null> => {
+      const paths = new Map<string, Buffer | null>();
+      const visit = (relative: string): void => {
+        for (const entry of readdirSync(join(recorderBase, relative), { withFileTypes: true })) {
+          const path = join(relative, entry.name);
+          if (entry.isDirectory()) {
+            paths.set(path, null);
+            visit(path);
+          } else {
+            paths.set(path, readFileSync(join(recorderBase, path)));
+          }
+        }
+      };
+      visit("");
+      return paths;
+    };
+
+    runAt("recorder.ts", {
+      session_id: session, hook_event_name: "PostToolUse", tool_name: "Bash",
+      tool_input: { command: "pwd" }, tool_response: { stdout: "/tmp" },
+    }, start);
+    runAt("close.ts", { session_id: session }, start + 10);
+    expect(existsSync(join(dir, "close.hex"))).toBe(true);
+    const closed = snapshot();
+    runAt("close.ts", { session_id: session }, start + 100);
+    expect(snapshot()).toEqual(closed);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
