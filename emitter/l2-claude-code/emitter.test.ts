@@ -719,3 +719,47 @@ test("a later close leaves a closed session byte for byte", () => {
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test("a later close leaves a closed session's file modes unchanged", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "aar-l2-later-close-modes-"));
+  try {
+    const recorderBase = join(scratch, "recorder");
+    const session = "test-session-later-close-modes";
+    const sidHex = (require("node:crypto") as typeof import("node:crypto"))
+      .createHash("sha256").update(session).digest("hex").slice(0, 32);
+    const runIsolated = (script: string, event: Record<string, unknown>): void => {
+      const proc = Bun.spawnSync(["bun", "run", join(here, script)], {
+        stdin: Buffer.from(JSON.stringify({ session_id: session, ...event })),
+        env: { ...process.env, AAR_L2_DIR: recorderBase },
+      });
+      expect(proc.exitCode).toBe(0);
+    };
+    const snapshot = (): Map<string, number> => {
+      const modes = new Map<string, number>();
+      const visit = (relative: string): void => {
+        const path = join(recorderBase, relative);
+        const stat = statSync(path);
+        const mode = stat.mode & 0o777;
+        expect(mode).toBe(stat.isDirectory() ? 0o700 : 0o600);
+        modes.set(relative, mode);
+        if (stat.isDirectory()) {
+          for (const name of readdirSync(path)) visit(join(relative, name));
+        }
+      };
+      visit("");
+      return modes;
+    };
+
+    runIsolated("recorder.ts", {
+      hook_event_name: "PostToolUse", tool_name: "Bash",
+      tool_input: { command: "pwd" }, tool_response: { stdout: "/tmp" },
+    });
+    runIsolated("close.ts", {});
+    expect(existsSync(join(recorderBase, "sessions", sidHex, "close.hex"))).toBe(true);
+    const closed = snapshot();
+    runIsolated("close.ts", {});
+    expect(snapshot()).toEqual(closed);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
