@@ -763,3 +763,100 @@ test("a later close leaves a closed session's file modes unchanged", () => {
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test("a failing close appends one base error line and preserves all other paths and file contents", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "aar-l2-close-failure-"));
+  try {
+    const recorderBase = join(scratch, "recorder");
+    const session = "test-session-close-failure";
+    const sidHex = (require("node:crypto") as typeof import("node:crypto"))
+      .createHash("sha256").update(session).digest("hex").slice(0, 32);
+    const dir = join(recorderBase, "sessions", sidHex);
+    const runIsolated = (script: string, event: Record<string, unknown>): void => {
+      const proc = Bun.spawnSync(["bun", "run", join(here, script)], {
+        stdin: Buffer.from(JSON.stringify({ session_id: session, ...event })),
+        env: { ...process.env, AAR_L2_DIR: recorderBase },
+      });
+      expect(proc.exitCode).toBe(0);
+    };
+    const snapshot = (): Map<string, Buffer | null> => {
+      const paths = new Map<string, Buffer | null>();
+      const visit = (relative: string): void => {
+        for (const entry of readdirSync(join(recorderBase, relative), { withFileTypes: true })) {
+          const path = join(relative, entry.name);
+          if (entry.isDirectory()) {
+            paths.set(path, null);
+            visit(path);
+          } else {
+            paths.set(path, readFileSync(join(recorderBase, path)));
+          }
+        }
+      };
+      visit("");
+      return paths;
+    };
+
+    runIsolated("recorder.ts", {
+      hook_event_name: "PostToolUse", tool_name: "Bash",
+      tool_input: { command: "pwd" }, tool_response: { stdout: "/tmp" },
+    });
+    expect(readFileSync(join(dir, "receipts.hexl"), "utf8").split("\n").filter((line) => line.trim() !== "").length).toBe(1);
+    expect(existsSync(join(dir, "close.hex"))).toBe(false);
+    writeFileSync(join(recorderBase, "recorder.key"), "0".repeat(64) + "\n");
+    const before = snapshot();
+    expect(before.has("errors.log")).toBe(false);
+    let previous: Buffer = Buffer.alloc(0);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      runIsolated("close.ts", {});
+      const after = snapshot();
+      const log = after.get("errors.log") ?? Buffer.alloc(0);
+      expect(log.subarray(0, previous.length)).toEqual(previous);
+      expect(log.subarray(previous.length).toString("utf8")).toMatch(/^close: [^\r\n]*(?:key|scalar)[^\r\n]*\n$/i);
+      previous = log;
+      after.delete("errors.log");
+      expect(after).toEqual(before);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("a validly signed envelope with the wrong kid is rejected", async () => {
+  const lib = await import("./lib");
+  const { signDetachedWithKey } = await import("../../harness/crypto");
+  const spki = lib.fromHex(readFileSync(join(base, "recorder.pub"), "utf8").trim());
+  const privateKey = lib.fromHex(readFileSync(join(base, "recorder.key"), "utf8").trim());
+  const kid = lib.sha256(spki);
+  for (const target of ["receipt", "close"] as const) {
+    const filename = target === "receipt" ? "receipts.hexl" : "close.hex";
+    const index = target === "receipt" ? 1 : 0;
+    const lines = readFileSync(join(sessionPath(), filename), "utf8").trim().split("\n");
+    const envelope = lib.decodeCbor(lib.fromHex(lines[index]!)) as CborValue[];
+    const payloadBytes = envelope[0] as Uint8Array;
+    const opened = lib.openEnvelope(lib.fromHex(lines[index]!), spki);
+    expect(lib.encodeCbor(opened.payload)).toEqual(payloadBytes);
+    for (const wrongKid of [
+      new Uint8Array([...kid.slice(0, 31), kid[31]! ^ 1]),
+      kid.slice(0, 31),
+      new Uint8Array([...kid, kid[0]!]),
+    ]) {
+      const dir = mkdtempSync(join(base, `aar-l2-${target}-kid-${wrongKid.length}-`));
+      try {
+        cpSync(sessionPath(), dir, { recursive: true });
+        const signed = signDetachedWithKey(opened.payload, opened.contentType as string, { privateKey, kid: wrongKid });
+        expect(signed.payloadBytes).toEqual(payloadBytes);
+        expect(lib.openEnvelope(signed.envelopeBytes, spki).signatureValid).toBe(true);
+        const changed = [...lines];
+        changed[index] = lib.toHex(signed.envelopeBytes);
+        writeFileSync(join(dir, filename), changed.join("\n") + "\n");
+        const result = verify(dir);
+        expect(result.code).toBe(1);
+        expect(result.stdout).toBe(target === "receipt"
+          ? "nonconformant cose/receipt-signature — receipt index 1: kid does not match spki\n"
+          : "nonconformant cose/close-signature — close kid does not match spki\n");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }
+});

@@ -17,3 +17,31 @@ describe("demo key generation", () => {
     expect((await readFile(publicOutput, "utf8")).includes("private_key")).toBeFalse();
   });
 });
+
+test("loadDemoKeys rejects a key file that fails a check", async () => {
+  const { cp, rm, writeFile } = await import("node:fs/promises");
+  const root = await mkdtemp(join(tmpdir(), "aar-demo-keys-reject-"));
+  try {
+    const generatedDirectory = join(root, "keys");
+    await generateDemoKeys(generatedDirectory);
+    const read = async (directory: string, role: string): Promise<Record<string, unknown>> =>
+      JSON.parse(await readFile(join(directory, `${role}.private.json`), "utf8"));
+    const anchor = await read(generatedDirectory, "anchor");
+    const cases: Array<[string, string, (stored: Record<string, unknown>) => Record<string, unknown>, string]> = [
+      ["version", "agent", (stored) => ({ ...stored, version: 2 }), "invalid demo key file for agent"],
+      ["role", "ep", (stored) => ({ ...stored, role: "agent" }), "invalid demo key file for ep"],
+      ["kid", "authority", (stored) => ({ ...stored, kid: anchor.kid }), "demo key integrity check failed for authority"],
+      ["spki", "authority", (stored) => ({ ...stored, spki: anchor.spki }), "demo key integrity check failed for authority"],
+      ["public_key", "authority", (stored) => ({ ...stored, public_key: anchor.public_key }), "demo key integrity check failed for authority"],
+      ["shared key", "outcome", () => ({ ...anchor, role: "outcome" }), "demo roles must use distinct keys"],
+    ];
+    for (const [label, role, change, message] of cases) {
+      const directory = join(root, label);
+      await cp(generatedDirectory, directory, { recursive: true });
+      await writeFile(join(directory, `${role}.private.json`), `${JSON.stringify(change(await read(directory, role)), null, 2)}\n`);
+      await expect(loadDemoKeys(directory)).rejects.toThrow(message);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
