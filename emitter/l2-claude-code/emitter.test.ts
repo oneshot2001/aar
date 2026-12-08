@@ -806,12 +806,17 @@ test("a failing close appends one base error line and preserves all other paths 
     const before = snapshot();
     expect(before.has("errors.log")).toBe(false);
     let previous: Buffer = Buffer.alloc(0);
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt === 2) {
+        // Lines written by something else: a close must append after all of them, never before or between.
+        previous = Buffer.concat([previous, Buffer.from("seed: an earlier line\nseed: a later line\n")]);
+        writeFileSync(join(recorderBase, "errors.log"), previous);
+      }
       runIsolated("close.ts", {});
       const after = snapshot();
       const log = after.get("errors.log") ?? Buffer.alloc(0);
       expect(log.subarray(0, previous.length)).toEqual(previous);
-      expect(log.subarray(previous.length).toString("utf8")).toMatch(/^close: [^\r\n]*(?:key|scalar)[^\r\n]*\n$/i);
+      expect(log.subarray(previous.length).toString("utf8")).toMatch(/^close: [^\r\n]*(?:[Kk]ey|[Ss]calar)[^\r\n]*\n$/);
       previous = log;
       after.delete("errors.log");
       expect(after).toEqual(before);
@@ -827,9 +832,14 @@ test("a validly signed envelope with the wrong kid is rejected", async () => {
   const spki = lib.fromHex(readFileSync(join(base, "recorder.pub"), "utf8").trim());
   const privateKey = lib.fromHex(readFileSync(join(base, "recorder.key"), "utf8").trim());
   const kid = lib.sha256(spki);
-  for (const target of ["receipt", "close"] as const) {
+  const receiptCount = readFileSync(join(sessionPath(), "receipts.hexl"), "utf8").trim().split("\n").length;
+  expect(receiptCount).toBe(3);
+  const targets = [
+    ...[0, 1, receiptCount - 1].map((index) => ({ target: "receipt" as const, index })),
+    { target: "close" as const, index: 0 },
+  ];
+  for (const { target, index } of targets) {
     const filename = target === "receipt" ? "receipts.hexl" : "close.hex";
-    const index = target === "receipt" ? 1 : 0;
     const lines = readFileSync(join(sessionPath(), filename), "utf8").trim().split("\n");
     const envelope = lib.decodeCbor(lib.fromHex(lines[index]!)) as CborValue[];
     const payloadBytes = envelope[0] as Uint8Array;
@@ -840,7 +850,7 @@ test("a validly signed envelope with the wrong kid is rejected", async () => {
       kid.slice(0, 31),
       new Uint8Array([...kid, kid[0]!]),
     ]) {
-      const dir = mkdtempSync(join(base, `aar-l2-${target}-kid-${wrongKid.length}-`));
+      const dir = mkdtempSync(join(base, `aar-l2-${target}-${index}-kid-${wrongKid.length}-`));
       try {
         cpSync(sessionPath(), dir, { recursive: true });
         const signed = signDetachedWithKey(opened.payload, opened.contentType as string, { privateKey, kid: wrongKid });
@@ -852,7 +862,7 @@ test("a validly signed envelope with the wrong kid is rejected", async () => {
         const result = verify(dir);
         expect(result.code).toBe(1);
         expect(result.stdout).toBe(target === "receipt"
-          ? "nonconformant cose/receipt-signature — receipt index 1: kid does not match spki\n"
+          ? `nonconformant cose/receipt-signature — receipt index ${index}: kid does not match spki\n`
           : "nonconformant cose/close-signature — close kid does not match spki\n");
       } finally {
         rmSync(dir, { recursive: true, force: true });
