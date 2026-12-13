@@ -166,9 +166,13 @@ class _Scanner:
             raise CBORError("truncated CBOR item")
         initial = self.data[offset]
         major, additional = initial >> 5, initial & 0x1F
-        if major == 6:
+        while major == 6:
             scan.tag = True
-            return self.item(self._arg(offset + 1, additional, scan)[1], depth, scan)
+            offset = self._arg(offset + 1, additional, scan)[1]
+            if offset >= len(self.data):
+                raise CBORError("truncated CBOR item")
+            initial = self.data[offset]
+            major, additional = initial >> 5, initial & 0x1F
         if major == 7:
             if additional in (25, 26, 27):  # amendment (ao): a float is recognised before its bytes are read as an argument
                 scan.float = True
