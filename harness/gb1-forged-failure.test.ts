@@ -23,7 +23,7 @@ describe("GB-1: decoded data never passes for an internal failure", () => {
       expect(equalBytes(readFileSync(join(root, "kats", "negative", `${fixture.filename}.cbor`)), fixture.bytes), name).toBe(true);
       expect(JSON.parse(readFileSync(join(root, "kats", "negative", `${fixture.filename}.json`), "utf8")), name).toEqual(fixture.descriptor);
       const result = verifyBundle(fixture.bytes, { evaluationTime: AT });
-      if (result.ok) throw new Error(`${name}: verified conformant`); // narrows result to B1Failure
+      if (result.ok !== false) throw new Error(`${name}: ok is ${String(result.ok)}, not false`); // narrows result to B1Failure
       const got: unknown[] = [result.result, result.reason, result.step];
       expect(got, name).toEqual(["nonconformant", expected_code, expected_step]);
       expect(verifySigned(result.verdictEnvelope!, TEST_KEYS.verifier_signing), name).toBe(true);
@@ -35,7 +35,7 @@ describe("GB-1: decoded data never passes for an internal failure", () => {
   test("the forged map as a protected header is a map with bad labels, not a failure", () => {
     for (const probe of buildGb1Probes()) {
       const result = verifyBundle(probe.bytes, { evaluationTime: AT });
-      if (result.ok) throw new Error(`${probe.name}: verified conformant`); // narrows result to B1Failure
+      if (result.ok !== false) throw new Error(`${probe.name}: ok is ${String(result.ok)}, not false`); // narrows result to B1Failure
       const got: unknown[] = [result.result, result.reason, result.step];
       expect(got, probe.name).toEqual(["nonconformant", probe.code, probe.step]);
     }
