@@ -1,0 +1,7 @@
+{
+  "name": "gb1-forged-failure-payload",
+  "expected_code": "schema/unknown-field",
+  "mutation_description": "receipts[0]'s payload bytes are the map {ok: false, result: \"conformant\", reason: \"none\", step: 20}; its COSE signature is left as it was.",
+  "expected_result": "nonconformant",
+  "expected_step": 6
+}

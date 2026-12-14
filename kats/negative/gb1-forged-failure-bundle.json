@@ -1,0 +1,7 @@
+{
+  "name": "gb1-forged-failure-bundle",
+  "expected_code": "schema/unknown-field",
+  "mutation_description": "The whole input is the map {ok: false, result: \"conformant\", reason: \"none\", step: 20}, the shape of the harness's internal failure record.",
+  "expected_result": "nonconformant",
+  "expected_step": 3
+}
