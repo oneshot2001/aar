@@ -1999,16 +1999,15 @@ def _selector_matches(selector: dict[str, Any], entry: dict[str, Any]) -> bool:
     return True
 
 
-def _verify_index_proof(entry: dict[str, Any], proof: dict[str, Any], root: bytes) -> bool:
-    if proof["leaf_index"] != entry["leaf_index"] or proof["tree_size"] < 1:
+def _verify_index_proof(entry: dict[str, Any], proof: dict[str, Any], index: dict) -> bool:
+    if proof["leaf_index"] != entry["leaf_index"] or not 0 < proof["tree_size"] == index["leaf_count"]:
         return False
     if len(proof["siblings"]) != _audit_path_length(proof["leaf_index"], proof["tree_size"]):
         return False
-    computed = hashes.inclusion_root(
+    return hashes.inclusion_root(
         hashes.manifest_index_leaf(entry), proof["leaf_index"], proof["tree_size"],
         proof["siblings"], hashes.manifest_index_node,
-    )
-    return computed == root
+    ) == index["root"]
 
 
 def _bundle_ranges(state: State) -> None:
@@ -2045,11 +2044,11 @@ def _bundle_ranges(state: State) -> None:
         if indices:
             previous_last[range_proof["manifest_id"]] = indices[-1]
         for item in entries:
-            if not _verify_index_proof(item["entry"], item["inclusion"], manifest["receipt_index"]["root"]):
+            if not _verify_index_proof(item["entry"], item["inclusion"], manifest["receipt_index"]):
                 _fail("bundle/range-proof-invalid", 18)
         for boundary_name in ("left_boundary", "right_boundary"):
             boundary = range_proof.get(boundary_name)
-            if boundary and not _verify_index_proof(boundary["entry"], boundary["inclusion"], manifest["receipt_index"]["root"]):
+            if boundary and not _verify_index_proof(boundary["entry"], boundary["inclusion"], manifest["receipt_index"]):
                 _fail("bundle/range-proof-invalid", 18)
         objective = [entry for entry in manifest["receipt_index"]["entries"]
                      if selector["committed_from"] <= entry["committed_at"] < selector["committed_until"]]
