@@ -1,5 +1,6 @@
 import { p256 } from "@noble/curves/nist.js";
 import { CborScalar, CborValue, decodeCbor, encodeCbor, equalBytes, strictUtf8, toHex } from "./cbor";
+import { failure, isFailure } from "./failure";
 import { domainHash, hash, P256_HALF_ORDER, signatureScalars } from "./crypto";
 import { checkPriorEmissions, validateEmission } from "./emission-identity";
 import { retainedMembership, validateHistory } from "./history";
@@ -10,6 +11,8 @@ import { loadRetained, Retained } from "./retained";
 import { rfc6962Leaf, verifyPromotedProof, verifyRfc6962Consistency, verifyRfc6962Inclusion } from "./merkle";
 import { acceptRoots, Configuration, signerUses, verifierIdentity } from "./relying-party";
 import { emitFailureVerdict, emitVerdict } from "./verdict";
+
+export { failure };
 
 export type B1ReasonCode =
   | `resource/${string}` | `cbor/${string}` | `schema/${string}`
@@ -112,10 +115,6 @@ const LIMITS = {
 } as const;
 
 export type Obj = Record<string, CborValue>;
-
-export function failure(step: number, reason: B1ReasonCode, path?: string, indeterminate = false): B1Failure {
-  return { ok: false, result: indeterminate ? "indeterminate" : "nonconformant", reason, step, ...(path === undefined ? {} : { path }) };
-}
 
 export function object(value: CborValue | undefined): value is Obj {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) && !(value instanceof Map);
@@ -799,10 +798,6 @@ function looksLikeDer(value: Uint8Array): boolean {
   if (rLength === undefined) return false;
   const sTag = 4 + rLength;
   return value[sTag] === 0x02 && value[sTag + 1] !== undefined && sTag + 2 + value[sTag + 1]! === value.length;
-}
-
-function isFailure(value: unknown): value is B1Failure {
-  return object(value as CborValue) && (value as unknown as B1Failure).ok === false;
 }
 
 export type Parsed = Record<ArtifactKind, ParsedEnvelope[]> & {

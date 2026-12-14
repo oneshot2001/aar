@@ -1,6 +1,6 @@
 {
   "deterministic": true,
-  "deterministic_fixtures": 594,
+  "deterministic_fixtures": 596,
   "divergence_count": 0,
   "divergences": [],
   "entry_point_findings": 1,
@@ -2299,6 +2299,34 @@
       "produced_result": "nonconformant",
       "stateful_properties": "not_evaluated",
       "verdict_sha256": "88b142a0656f26c3c37ce6dcc1b067edd8229eb5a09adbbc772a1f9f68d4557a"
+    },
+    {
+      "deterministic": true,
+      "expected_class": null,
+      "expected_code": "schema/unknown-field",
+      "expected_result": "nonconformant",
+      "first_failure_step": 3,
+      "fixture": "kats/negative/gb1-forged-failure-bundle.cbor",
+      "matched": true,
+      "produced_class": null,
+      "produced_code": "schema/unknown-field",
+      "produced_result": "nonconformant",
+      "stateful_properties": "not_evaluated",
+      "verdict_sha256": "df6fcfc26281b32e111bcb287eb5ba6b300499c7d9ca16b78b17b53e3a730b7a"
+    },
+    {
+      "deterministic": true,
+      "expected_class": null,
+      "expected_code": "schema/unknown-field",
+      "expected_result": "nonconformant",
+      "first_failure_step": 6,
+      "fixture": "kats/negative/gb1-forged-failure-payload.cbor",
+      "matched": true,
+      "produced_class": null,
+      "produced_code": "schema/unknown-field",
+      "produced_result": "nonconformant",
+      "stateful_properties": "not_evaluated",
+      "verdict_sha256": "049e59dd4997b8b4b78edafe36cc8e8df8c2188f50b2fc64ebdbcc9ddaca6f36"
     },
     {
       "deterministic": true,
@@ -8615,8 +8643,8 @@
       "verdict_sha256": "6c482845cf6039dfe72ac50a787a55eb8af4f10d34e156b28e73a466cf6fd68c"
     }
   ],
-  "fixtures_evaluated": 594,
-  "matches": 594,
+  "fixtures_evaluated": 596,
+  "matches": 596,
   "mismatches": 0,
   "schema_version": 1,
   "slice": "C2"
