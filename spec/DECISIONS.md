@@ -1954,6 +1954,16 @@ claimed; whatever the sixth build's probes leave open is listed in
 `BACKLOG.md` with both verdicts, and the differential fuzz tool (Packet D)
 is the instrument for the rest.
 
+**Amendment (ar) (2026-12-16, Matthew's ruling).** A map key that is an array
+or a map is outside the profile and is `cbor/malformed` at step 2. It is judged
+last: an item that also fails another step-2 check takes that check's code. A
+COSE item carries the same rule to step 6 through (an), where the
+countersignature codes still replace it as step 6 says. The text had named no
+code for this case, and `a18000` is well-formed generic CBOR, so a reader could
+have chosen `cose/bad-structure` or `schema/unknown-field`. The `cbor/malformed`
+row now names this trigger and the (ae) integer bound, which it had also left
+out. Both verifiers already did this; no verifier, KAT or wire change.
+
 ## D-83 — A relying party supplies its own trust ceiling and verifier identity; the verdict binds the policy and is signed by the policy's leaf
 
 **Decision.** `docs/verifier-trust-provisioning-design-v0.1.md` is ratified

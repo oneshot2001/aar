@@ -56,7 +56,9 @@ normative as the step order itself (D-54).
    tags, no floats, no trailing bytes, and exact deterministic re-encoding, in
    that order; an item that is both non-canonical and later malformed is
    `cbor/malformed`, and an integer whose magnitude exceeds 2^53 − 1 is outside
-   the profile and `cbor/malformed` (D-82 amendment ae).
+   the profile and `cbor/malformed` (D-82 amendment ae). A map key that is an
+   array or a map is outside the profile and `cbor/malformed`, judged only when
+   the item passes every check above (D-82 amendment ar).
 3. **Bundle schema.** Check the closed top-level map, `v`, required fields, field
    types, fixed-size values, enums/ranges, and sorted/unique
    arrays, in that order; the shape of `trust_inputs` (snapshot, root records,
@@ -801,7 +803,7 @@ one input has several defects, section 2 selects the first verifier code.
 | `resource/dag-width` | More than 4,096 nodes have the same computed rank. |
 | `resource/proof-too-large` | One encoded proof exceeds 65,536 bytes. |
 | `resource/proofs-too-large` | Aggregate encoded proofs exceed 4,194,304 bytes. |
-| `cbor/malformed` | Input is not one well-formed CBOR item after earlier resource checks. |
+| `cbor/malformed` | Input is not one well-formed CBOR item after earlier resource checks, or it carries an integer or a map key that section 2 step 2 puts outside the profile. |
 | `cbor/invalid-utf8` | A CBOR text string is not valid UTF-8. |
 | `cbor/indefinite-length` | Any indefinite-length string, array, or map occurs. |
 | `cbor/duplicate-key` | Any CBOR map repeats a key, including a protected header. |
