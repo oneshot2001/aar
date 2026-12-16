@@ -592,7 +592,7 @@ export function parseEnvelope(entry: CborValue, kind: ArtifactKind, path: string
     return decoded; // amendment (aq): a nested tag is cbor/tag-forbidden; cose/tagged is the wrapping tag only
   }
   let coseValue: CborValue;
-  try { coseValue = decodeCbor(coseBytes, { strict: true }); } catch { return failure(6, "cose/bad-structure", `${path}.cose`); }
+  try { coseValue = decodeCbor(coseBytes, { strict: true }); } catch { return failure(6, "cbor/malformed", `${path}.cose`); }
   if (!Array.isArray(coseValue) || coseValue.length !== 4 || !(coseValue[0] instanceof Uint8Array) || (!object(coseValue[1]) && !(coseValue[1] instanceof Map)) || !(coseValue[3] instanceof Uint8Array)) return failure(6, "cose/bad-structure", `${path}.cose`);
   const protectedBytes = coseValue[0];
   // Amendment (h): sub-step 2 read literally; an undecodable protected bstr is
