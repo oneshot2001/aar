@@ -13,19 +13,12 @@ from typing import Any, Iterator
 from . import hashes
 from .cbor import CBORError, dumps, loads
 from .crypto import TEST_KEYS_BY_KID, TEST_SCALARS, key_id, sign_es256
-from .kat_inputs import RELYING_PARTY_DIRECTORY, _bundle_path, _inputs_path, _prior_path, _rp_fixture_paths, _rp_inputs, _sidecar_path
+from .kat_inputs import KAT_DIRECTORIES, RELYING_PARTY_DIRECTORY, _bundle_path, _c2_fixture_paths, _fixture_paths, _inputs_path, _prior_path, _rp_inputs, _sidecar_path
 from .kat_report import _divergence, _divergence_hypothesis, _stateful, _write_c2_divergences, _write_divergences
 from .verifier import Evaluation, evaluate
 
 
 ROOT = Path(__file__).resolve().parent.parent
-KAT_DIRECTORIES = (
-    ROOT / "kats" / "positive",
-    ROOT / "kats" / "class-boundary",
-    ROOT / "kats" / "terminal-state",
-    ROOT / "kats" / "evidence-commit",
-    ROOT / "kats" / "countersign",
-)
 RESULTS_PATH = Path(__file__).resolve().parent / "results-c1.json"
 C2_RESULTS_PATH = Path(__file__).resolve().parent / "results-c2.json"
 
@@ -102,10 +95,6 @@ class CorpusContext:
     manifest_payload_digest_by_id: dict[bytes, bytes] = field(default_factory=dict)
     merkle_root_by_batch_id: dict[bytes, bytes] = field(default_factory=dict)
     event_payload_digests: set[bytes] = field(default_factory=set)
-
-
-def _fixture_paths() -> list[Path]:
-    return sorted(path for directory in KAT_DIRECTORIES for path in directory.glob("*.cbor"))
 
 
 def _is_envelope(value: Any) -> bool:
@@ -599,18 +588,6 @@ OBJECT_ARTIFACT_CATEGORY = {
     "rotation-continuity-envelope": "rotations",
     "status-snapshot-envelope": "status_snapshots",
 }
-
-
-def _c2_fixture_paths() -> list[Path]:
-    paths = list((ROOT / "kats" / "positive").glob("*.cbor"))
-    paths.extend((ROOT / "kats" / "class-boundary").glob("*.cbor"))
-    paths.extend((ROOT / "kats" / "terminal-state").glob("*.cbor"))
-    paths.extend((ROOT / "kats" / "evidence-commit").glob("*.cbor"))
-    paths.extend((ROOT / "kats" / "countersign").glob("*.cbor"))
-    paths.extend((ROOT / "kats" / "negative").glob("*.cbor"))
-    paths.extend((ROOT / "kats").glob("*/stateful/*.bundle.cbor"))
-    paths.extend(_rp_fixture_paths())
-    return sorted(paths)
 
 
 def _context_for_standalone(raw: bytes, sidecar: dict[str, Any], base_raw: bytes) -> bytes | None:

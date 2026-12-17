@@ -1,4 +1,7 @@
-"""The kats/relying-party row protocol (D-83 part 11): one *.inputs.json sidecar per row."""
+"""List the rows each KAT slice reads and resolve their inputs.
+
+The kats/relying-party row protocol (D-83 part 11) uses one *.inputs.json sidecar per row.
+"""
 
 from __future__ import annotations
 
@@ -7,12 +10,45 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+KAT_DIRECTORIES = (
+    ROOT / "kats" / "positive",
+    ROOT / "kats" / "class-boundary",
+    ROOT / "kats" / "terminal-state",
+    ROOT / "kats" / "evidence-commit",
+    ROOT / "kats" / "countersign",
+)
 RELYING_PARTY_DIRECTORY = ROOT / "kats" / "relying-party"
+
+
+def _required_fixtures(directory: Path, pattern: str) -> list[Path]:
+    paths = list(directory.glob(pattern))
+    if not paths:
+        raise ValueError(f"{directory.relative_to(ROOT)}: no {pattern} fixtures")
+    return paths
+
+
+def _fixture_paths() -> list[Path]:
+    return sorted(path for directory in KAT_DIRECTORIES for path in _required_fixtures(directory, "*.cbor"))
+
+
+def _c2_fixture_paths() -> list[Path]:
+    kats = ROOT / "kats"
+    paths = _fixture_paths()
+    paths.extend(_required_fixtures(kats / "negative", "*.cbor"))
+    stateful = {kats / "positive" / "stateful", kats / "negative" / "stateful"}
+    stateful.update(directory for directory in kats.glob("*/stateful") if directory.is_dir())
+    for directory in sorted(stateful):
+        paths.extend(_required_fixtures(directory, "*.bundle.cbor"))
+    paths.extend(_rp_fixture_paths())
+    return sorted(paths)
 
 
 def _rp_fixture_paths() -> list[Path]:
     """One row per inputs sidecar; the row path is the virtual <name>.cbor beside it."""
-    return [path.with_name(path.name.removesuffix(".inputs.json") + ".cbor") for path in RELYING_PARTY_DIRECTORY.glob("*.inputs.json")]
+    return [
+        path.with_name(path.name.removesuffix(".inputs.json") + ".cbor")
+        for path in _required_fixtures(RELYING_PARTY_DIRECTORY, "*.inputs.json")
+    ]
 
 
 def _inputs_path(path: Path) -> Path | None:
