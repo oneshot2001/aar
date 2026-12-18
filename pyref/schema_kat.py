@@ -21,6 +21,7 @@ from pathlib import Path
 
 from .cbor import dumps, loads
 from .kat import KAT_DIRECTORIES, RELYING_PARTY_DIRECTORY, ROOT, _bundle_path, _rp_inputs
+from .kat_inputs import _required_fixtures
 from .relying_party import load_policy
 from .verifier import evaluate
 
@@ -92,7 +93,7 @@ def verdict(blob: bytes) -> bytes:
 def corpus() -> list[tuple[str, str, str, bytes]]:
     """(label, schema, root, bytes) for every conformant fixture, demo bundle, and their verdicts."""
     items: list[tuple[str, str, str, bytes]] = []
-    for path in sorted(path for directory in KAT_DIRECTORIES for path in directory.glob("*.json")):
+    for path in sorted(path for directory in KAT_DIRECTORIES for path in _required_fixtures(directory, "*.json")):
         descriptor = json.loads(path.read_text())
         if descriptor.get("expectation", "conformant") != "conformant":
             continue
@@ -108,9 +109,13 @@ def corpus() -> list[tuple[str, str, str, bytes]]:
         items += [(f"demo golden {p.stem}", CORE, "aar-wire-object", p.read_bytes()) for p in sorted(Path(tmp).glob("*.cbor"))]
     items += [(f"{label} verdict", VERDICT, "verdict-envelope", verdict(blob)) for label, _, root, blob in list(items) if root == "aar-wire-object" and loads(blob).__class__ is dict]
     # D-83 part 11: conformant rp-* bundles and their policy-mode verdicts; every policy sidecar in CBOR form.
-    for path in sorted(RELYING_PARTY_DIRECTORY.glob("rp-*.json")):
-        if path.name.endswith((".inputs.json", ".policy.json", ".trust-policy.json", ".prior.json", ".replay.json")):
-            continue
+    descriptors = [
+        path for path in sorted(RELYING_PARTY_DIRECTORY.glob("rp-*.json"))
+        if not path.name.endswith((".inputs.json", ".policy.json", ".trust-policy.json", ".prior.json", ".replay.json"))
+    ]
+    if not descriptors:
+        raise ValueError("kats/relying-party: no rp-*.json fixtures")
+    for path in descriptors:
         if json.loads(path.read_text())["expected_result"] != "conformant":
             continue
         label = str(path.relative_to(ROOT)); blob = _bundle_path(path.with_suffix(".cbor")).read_bytes()
