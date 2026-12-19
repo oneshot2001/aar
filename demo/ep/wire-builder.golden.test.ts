@@ -47,3 +47,47 @@ describe("demo bundles verify (D-73)", () => {
     });
   }
 });
+
+test("golden.ts removes its anchor-log directory and still writes the pinned S1/S3 bytes", async () => {
+  const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const s1 = "80c05a553adac7e0976d1b3954847528f4e7e6cbaf2c41f22038b111f242a4d0";
+  const s3 = "04023e481e7a97087c7f1681b1c982173cac130e5aed85950d0d035eb2a71e7d";
+  const previous = process.env.TMPDIR;
+  const restoreTmpdir = () => {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  };
+  const root = mkdtempSync(join(tmpdir(), "aar-golden-test-"));
+  try {
+    const inProcess = join(root, "in-process");
+    const cli = join(root, "cli");
+    const out = join(root, "out");
+    for (const dir of [inProcess, cli, out]) mkdirSync(dir);
+    const expected = [inProcess, s1, s3, [], 0, [], ["S1.cbor", "S3.cbor"], s1, s3];
+
+    process.env.TMPDIR = inProcess;
+    const recorded = tmpdir();
+    const digestS1 = toHex(hash(await goldenBundle("S1")));
+    const digestS3 = toHex(hash(await goldenBundle("S3")));
+    restoreTmpdir();
+
+    const proc = Bun.spawnSync([process.execPath, "run", "demo/ep/golden.ts", out], {
+      cwd: join(import.meta.dir, "../.."),
+      env: { ...process.env, TMPDIR: cli },
+    });
+    const fileDigest = (name: string) => {
+      const path = join(out, name);
+      return existsSync(path) ? toHex(hash(readFileSync(path))) : "missing";
+    };
+    expect([
+      recorded, digestS1, digestS3, readdirSync(inProcess).sort(),
+      proc.exitCode, readdirSync(cli).sort(), readdirSync(out).sort(),
+      fileDigest("S1.cbor"), fileDigest("S3.cbor"),
+    ]).toEqual(expected);
+  } finally {
+    restoreTmpdir();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

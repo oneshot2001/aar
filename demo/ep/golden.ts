@@ -1,7 +1,7 @@
 // Pinned-input demo bundle builder shared by the golden-digest test and the D5
 // CDDL schema oracle (`python3 -B -m pyref.schema_kat`). Run directly to dump
 // S1.cbor + S3.cbor into argv[2].
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { p256 } from "@noble/curves/nist.js";
@@ -34,24 +34,29 @@ export async function goldenBundle(scenarioId: "S1" | "S3"): Promise<Uint8Array>
     actionName: "camera.ptz.preset", targetId: id16("target"), targetLogicalName: "ptz-primary",
     parameters: { preset: "Home" }, invocationId,
   }, "vapix", "golden/0");
-  const input: WireBuildInput = {
-    scenarioId, evaluatedAt: EVALUATED_AT, epochId: 1, invocationId,
-    correlationId: id16(`correlation:${scenarioId}`), tenantId: id16("tenant"), siteId: id16("site"),
-    targetId: id16("target"), targetLogicalName: "ptz-primary", actionName: "camera.ptz.preset",
-    parameters: { preset: "Home" },
-    sourceDeviceMetadata: { manufacturer: "AXIS", model: "golden", firmware: "0" },
-    adapterId: "vapix", command,
-    delegationWindows: scenarioId === "S3"
-      ? [{ notBefore: EVALUATED_AT - 7200, notAfter: EVALUATED_AT - 3600 }, { notBefore: EVALUATED_AT - 60, notAfter: EVALUATED_AT + 3600 }]
-      : [{ notBefore: EVALUATED_AT - 60, notAfter: EVALUATED_AT + 3600 }],
-    dispatch: scenarioId === "S1" ? {
-      status: 200, responseBodyDigest: hash(new Uint8Array([1])), outcomeLevel: "device_acknowledged",
-      outcomeState: "consistent", observationDigest: hash(new Uint8Array([2])),
-    } : undefined,
-    keys, anchorLog: new LocalRfc6962Log(join(await mkdtemp(join(tmpdir(), "aar-golden-")), "anchor.jsonl")),
-    anchorObservedAt: EVALUATED_AT - 39,
-  };
-  return (await buildDemoBundle(input)).bundle;
+  const directory = await mkdtemp(join(tmpdir(), "aar-golden-"));
+  try {
+    const input: WireBuildInput = {
+      scenarioId, evaluatedAt: EVALUATED_AT, epochId: 1, invocationId,
+      correlationId: id16(`correlation:${scenarioId}`), tenantId: id16("tenant"), siteId: id16("site"),
+      targetId: id16("target"), targetLogicalName: "ptz-primary", actionName: "camera.ptz.preset",
+      parameters: { preset: "Home" },
+      sourceDeviceMetadata: { manufacturer: "AXIS", model: "golden", firmware: "0" },
+      adapterId: "vapix", command,
+      delegationWindows: scenarioId === "S3"
+        ? [{ notBefore: EVALUATED_AT - 7200, notAfter: EVALUATED_AT - 3600 }, { notBefore: EVALUATED_AT - 60, notAfter: EVALUATED_AT + 3600 }]
+        : [{ notBefore: EVALUATED_AT - 60, notAfter: EVALUATED_AT + 3600 }],
+      dispatch: scenarioId === "S1" ? {
+        status: 200, responseBodyDigest: hash(new Uint8Array([1])), outcomeLevel: "device_acknowledged",
+        outcomeState: "consistent", observationDigest: hash(new Uint8Array([2])),
+      } : undefined,
+      keys, anchorLog: new LocalRfc6962Log(join(directory, "anchor.jsonl")),
+      anchorObservedAt: EVALUATED_AT - 39,
+    };
+    return (await buildDemoBundle(input)).bundle;
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 if (import.meta.main) {
