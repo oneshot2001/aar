@@ -7923,6 +7923,9 @@
       "deterministic": true,
       "expected_class": null,
       "expected_code": null,
+      "expected_limits": {
+        "retained_manifest_membership": "not_established"
+      },
       "expected_observations": [],
       "expected_result": "conformant",
       "first_failure_step": null,
@@ -7930,6 +7933,9 @@
       "matched": true,
       "produced_class": null,
       "produced_code": null,
+      "produced_limits": {
+        "retained_manifest_membership": "not_established"
+      },
       "produced_observations": [
         "membership_only",
         "anchor_existence_order_only",
@@ -7946,6 +7952,9 @@
       "deterministic": true,
       "expected_class": null,
       "expected_code": null,
+      "expected_limits": {
+        "retained_manifest_membership": "all_receipts_listed"
+      },
       "expected_observations": [],
       "expected_result": "conformant",
       "first_failure_step": null,
@@ -7953,6 +7962,9 @@
       "matched": true,
       "produced_class": null,
       "produced_code": null,
+      "produced_limits": {
+        "retained_manifest_membership": "all_receipts_listed"
+      },
       "produced_observations": [
         "membership_only",
         "anchor_existence_order_only",
@@ -7969,6 +7981,9 @@
       "deterministic": true,
       "expected_class": null,
       "expected_code": null,
+      "expected_limits": {
+        "retained_manifest_membership": "not_established"
+      },
       "expected_observations": [],
       "expected_result": "conformant",
       "first_failure_step": null,
@@ -7976,6 +7991,9 @@
       "matched": true,
       "produced_class": null,
       "produced_code": null,
+      "produced_limits": {
+        "retained_manifest_membership": "not_established"
+      },
       "produced_observations": [
         "membership_only",
         "anchor_existence_order_only",
@@ -7992,6 +8010,9 @@
       "deterministic": true,
       "expected_class": null,
       "expected_code": null,
+      "expected_limits": {
+        "retained_manifest_membership": "not_established"
+      },
       "expected_observations": [],
       "expected_result": "conformant",
       "first_failure_step": null,
@@ -7999,6 +8020,9 @@
       "matched": true,
       "produced_class": null,
       "produced_code": null,
+      "produced_limits": {
+        "retained_manifest_membership": "not_established"
+      },
       "produced_observations": [
         "ingress_completeness_not_established"
       ],

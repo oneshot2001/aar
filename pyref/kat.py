@@ -13,8 +13,8 @@ from typing import Any, Iterator
 from . import hashes
 from .cbor import CBORError, dumps, loads
 from .crypto import TEST_KEYS_BY_KID, TEST_SCALARS, key_id, sign_es256
-from .kat_inputs import KAT_DIRECTORIES, RELYING_PARTY_DIRECTORY, _bundle_path, _c2_fixture_paths, _fixture_paths, _inputs_path, _prior_path, _rp_inputs, _sidecar_path
-from .kat_report import _divergence, _divergence_hypothesis, _stateful, _write_c2_divergences, _write_divergences
+from .kat_inputs import KAT_DIRECTORIES, RELYING_PARTY_DIRECTORY, _bundle_path, _c2_fixture_paths, _context_for_standalone, _fixture_paths, _inputs_path, _prior_path, _rp_inputs, _sidecar_path
+from .kat_report import STEP_SPEC, _divergence, _divergence_hypothesis, _stateful, _write_c2_divergences, _write_divergences
 from .verifier import Evaluation, evaluate
 
 
@@ -575,45 +575,6 @@ def run_c1() -> dict[str, Any]:
 KAT_EVALUATION_TIME = 1_735_689_800
 EMPTY_REPLAY_STATE: dict[str, Any] = {"entries": []}
 
-OBJECT_ARTIFACT_CATEGORY = {
-    "anchor-record-envelope": "anchors",
-    "credential-envelope": "credentials",
-    "delegation-envelope": "delegations",
-    "epoch-event-envelope": "epoch_events",
-    "epoch-manifest-envelope": "epoch_manifests",
-    "merkle-batch-envelope": "merkle_batches",
-    "merkle-membership-proof": "merkle_proofs",
-    "receipt-envelope": "receipts",
-    "request-envelope": "requests",
-    "rotation-continuity-envelope": "rotations",
-    "status-snapshot-envelope": "status_snapshots",
-}
-
-
-def _context_for_standalone(raw: bytes, sidecar: dict[str, Any], base_raw: bytes) -> bytes | None:
-    object_type = sidecar.get("object_type")
-    category = OBJECT_ARTIFACT_CATEGORY.get(object_type)
-    if category is None:
-        return None
-    base = loads(base_raw)
-    target = loads(raw)
-    artifacts = base["artifacts"]
-    if any(dumps(item) == raw for item in artifacts[category]):
-        return base_raw
-    artifacts[category].append(target)
-    if category == "merkle_proofs":
-        artifacts[category].sort(key=lambda item: (item["batch_id"], item["leaf_index"]))
-    else:
-        field = {
-            "anchors": "anchor_id", "credentials": "credential_id",
-            "delegations": "delegation_id", "epoch_events": "event_id",
-            "epoch_manifests": "manifest_id", "merkle_batches": "batch_id",
-            "receipts": "receipt_id", "requests": "request_id",
-            "rotations": "rotation_id", "status_snapshots": "snapshot_id",
-        }[category]
-        artifacts[category].sort(key=lambda item: loads(item[0])[field])
-    return dumps(base)
-
 
 def _expected_result(code: str | None) -> str:
     if code is None:
@@ -621,32 +582,6 @@ def _expected_result(code: str | None) -> str:
     if code in {"key/not-found", "anchor/head-missing"}:
         return "indeterminate"
     return "nonconformant"
-
-
-STEP_SPEC = {
-    "resource": "Static resource limits are enforced in steps 1, 2, 4, and 12 before later semantic checks.",
-    "cbor": "Step 2 decodes one untagged deterministic-CBOR item and checks the listed CBOR conditions in order.",
-    "schema": "Step 3 checks the closed bundle schema, required fields, types, sizes, enums/ranges, and sorted unique arrays in order.",
-    "cose": "Step 6 validates the detached four-element COSE structure, protected headers, empty unprotected map, and nil payload.",
-    "sig": "Step 6 classifies signature encoding length-first and then verifies exact ES256 over the received bytes.",
-    "key": "Step 6 resolves a carried P-256 verification key through the accepted credential path.",
-    "hash": "Step 7 recomputes every declared digest whose bytes are present.",
-    "identity": "Steps 7 and 9 recompute identifiers and enforce prior-state emission identity rules.",
-    "credential": "Step 8 enforces credential paths, roots, rotations, status, compromise, and lease maxima.",
-    "receipt": "Step 10 enforces receipt body, signer, manifest, decision, attempt, dispatch, and outcome semantics.",
-    "replay": "Step 11 enforces freshness, exact parent binding, invocation consistency, and one-time replay state.",
-    "delegation": "Step 13 requires one dominating valid delegation whose scope contains the action flow.",
-    "graph": "Steps 12 and 13 enforce graph closure, metadata, edge legality, roots, cross-epoch rules, and dominance.",
-    "epoch": "Step 14 validates event chains, epoch transitions, duration, spans, deadlines, late arrivals, and forks.",
-    "manifest": "Steps 7, 15, and 19 validate manifest payloads, objective indexes, and required evidence artifacts.",
-    "merkle": "Step 16 validates batch binding, path length, root recomputation, and duplicate proven content.",
-    "anchor": "Step 17 validates target planning, proofs, manifest binding, deadlines, heads, and independence.",
-    "bundle": "Steps 3, 7, and 18 validate selector commitments, dependencies, ranges, coverage, and scope.",
-    "evidence": "Step 19 recomputes the maximum declared and structurally supported evidence classes.",
-    "journal": "Step 13 requires an AAR-3 action-attempt journal commitment before dispatch, except for the marked life-safety path.",
-    "request": "Step 7 binds an agent_request root to SHA-256 of the exact request claims bstr.",
-    "countersign": "Steps 6-10 verify the mediator signature and credential, then bind the exact action-attempt envelope and command digests.",
-}
 
 
 def _boundary_class(sidecar: dict[str, Any], evaluation: Evaluation) -> tuple[str | None, str | None]:
@@ -722,6 +657,29 @@ def _prior_digest_checks() -> None:
 
 
 def run_c2() -> dict[str, Any]:
+    limit_rules = {
+        "retained_manifest_membership": (
+            "`retained_manifest_membership` (D-87) is `all_receipts_listed` only when the "
+            "prior state carried `retained_epochs`, the bundle carries at least one "
+            "receipt, and every carried receipt's `binding` names a retained epoch whose "
+            "index lists it; otherwise, and on every failure verdict, `not_established`.",
+            "Result, code and observations agree. The fixture and pyref disagree on whether "
+            "the D-87 conditions for `retained_manifest_membership` are satisfied, including "
+            "the nonempty-receipt requirement.",
+        ),
+        "input_origin_ancestry": (
+            "Over the union of slots across all attempts, set `limits.input_origin_ancestry` "
+            "to `not_evaluated` when there are no slots, `declared_only` when every slot is "
+            "declared, `not_declared` when none is, otherwise `partially_declared`.",
+            "Result, code and observations agree. The fixture and pyref disagree on "
+            "`input_origin_ancestry` over the union of slots.",
+        ),
+    }
+    failure_limits = {
+        "requested_profile", "evaluated_profile", "maximum_time_class", "maximum_provenance_class",
+        "maximum_outcome_level", "technical_integrity", "discovery_completeness", "input_origin_ancestry",
+        "control_path_completeness", "retained_manifest_membership",
+    }
     base_raw = (ROOT / "kats" / "positive" / "bundle-valid-subset.cbor").read_bytes()
     fixtures: list[dict[str, Any]] = []
     divergences: list[dict[str, Any]] = []
@@ -735,6 +693,13 @@ def run_c2() -> dict[str, Any]:
             context = _context_for_standalone(raw, sidecar, base_raw)
         expected_code = sidecar.get("expected_code")
         expected_result = sidecar.get("expected_result", _expected_result(expected_code))
+        expected_limits = sidecar.get("expected_limits", {})
+        if not isinstance(expected_limits, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in expected_limits.items()
+        ):
+            raise ValueError(f"{_sidecar_path(path).relative_to(ROOT)}: expected_limits must map limit names to strings")
+        produced_limits = None
+        limit_rule = None
         expected_observations = sidecar.get("expected_observations", [])
         absent_observations = sidecar.get("absent_observations", [])
         arguments = _rp_inputs(path) or {
@@ -742,6 +707,7 @@ def run_c2() -> dict[str, Any]:
         }
         try:
             first = evaluate(raw, context_bundle_raw=context, **arguments)
+            produced_limits = {name: first.verdict["limits"].get(name) for name in expected_limits}
             second = evaluate(raw, context_bundle_raw=context, **arguments)
             deterministic = first.verdict_bytes == second.verdict_bytes
             produced_code = first.reason
@@ -760,6 +726,26 @@ def run_c2() -> dict[str, Any]:
                 and observations_matched
                 and ("expected_step" not in sidecar or first.report["first_failure_step"] == sidecar["expected_step"])
             )
+            limits_match = produced_limits == expected_limits
+            if matched and not limits_match:
+                name = next(n for n in (*limit_rules, *expected_limits)
+                            if n in expected_limits and produced_limits[n] != expected_limits[n])
+                if first.result == "conformant" and name in limit_rules:
+                    limit_rule = limit_rules[name]
+                elif first.result != "conformant" and name in failure_limits:
+                    limit_rule = (
+                        "A `nonconformant` or `indeterminate` verdict is populated by this table and nothing else (D-82).",
+                        "Result, code and observations agree. The fixture and pyref disagree on "
+                        f"`{name}` under the failure-verdict table.",
+                    )
+                else:
+                    limit_rule = (
+                        "The `verdict-limits` schema of spec/CONFORMANCE.md defines each signed limit name "
+                        "and the values it may take.",
+                        "Result, code and observations agree. The fixture and pyref disagree on "
+                        f"the declared limit {json.dumps(name)}.",
+                    )
+            matched = matched and limits_match
             fixture = {
                 "fixture": str(path.relative_to(ROOT)),
                 "expected_result": expected_result, "produced_result": first.result,
@@ -777,6 +763,7 @@ def run_c2() -> dict[str, Any]:
             }
         except Exception as exc:  # Continue the corpus and surface internal failures.
             matched = False
+            limit_rule = None
             fixture = {
                 "fixture": str(path.relative_to(ROOT)),
                 "expected_result": expected_result, "produced_result": "internal_error",
@@ -786,6 +773,8 @@ def run_c2() -> dict[str, Any]:
                 "first_failure_step": None,
                 "stateful_properties": _stateful(None, arguments),
             }
+        if expected_limits:
+            fixture.update(expected_limits=expected_limits, produced_limits=produced_limits)
         fixtures.append(fixture)
         if not matched:
             prefix = "evidence" if fixture.get("expected_class") is not None else (expected_code or "schema").split("/", 1)[0]
@@ -800,9 +789,12 @@ def run_c2() -> dict[str, Any]:
                     "class": fixture.get("produced_class"),
                     "deterministic": fixture["deterministic"],
                 },
-                "spec_sentence": STEP_SPEC.get(prefix, STEP_SPEC["schema"]),
-                "ambiguity_hypothesis": _divergence_hypothesis(fixture),
+                "spec_sentence": limit_rule[0] if limit_rule else STEP_SPEC.get(prefix, STEP_SPEC["schema"]),
+                "ambiguity_hypothesis": limit_rule[1] if limit_rule else _divergence_hypothesis(fixture),
             }
+            if expected_limits:
+                divergence["expected"]["limits"] = expected_limits
+                divergence["produced"]["limits"] = produced_limits
             divergences.append(divergence)
 
     matched_count = sum(item["matched"] for item in fixtures)

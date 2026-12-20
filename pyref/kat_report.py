@@ -152,3 +152,29 @@ def _divergence_hypothesis(fixture: dict[str, Any]) -> str:
         "The clean-room implementation and fixture expectation differ on the first applicable validation step or exact "
         "semantic trigger. No fixture-specific verifier tuning was applied after the formal corpus run."
     )
+
+
+STEP_SPEC = {
+    "resource": "Static resource limits are enforced in steps 1, 2, 4, and 12 before later semantic checks.",
+    "cbor": "Step 2 decodes one untagged deterministic-CBOR item and checks the listed CBOR conditions in order.",
+    "schema": "Step 3 checks the closed bundle schema, required fields, types, sizes, enums/ranges, and sorted unique arrays in order.",
+    "cose": "Step 6 validates the detached four-element COSE structure, protected headers, empty unprotected map, and nil payload.",
+    "sig": "Step 6 classifies signature encoding length-first and then verifies exact ES256 over the received bytes.",
+    "key": "Step 6 resolves a carried P-256 verification key through the accepted credential path.",
+    "hash": "Step 7 recomputes every declared digest whose bytes are present.",
+    "identity": "Steps 7 and 9 recompute identifiers and enforce prior-state emission identity rules.",
+    "credential": "Step 8 enforces credential paths, roots, rotations, status, compromise, and lease maxima.",
+    "receipt": "Step 10 enforces receipt body, signer, manifest, decision, attempt, dispatch, and outcome semantics.",
+    "replay": "Step 11 enforces freshness, exact parent binding, invocation consistency, and one-time replay state.",
+    "delegation": "Step 13 requires one dominating valid delegation whose scope contains the action flow.",
+    "graph": "Steps 12 and 13 enforce graph closure, metadata, edge legality, roots, cross-epoch rules, and dominance.",
+    "epoch": "Step 14 validates event chains, epoch transitions, duration, spans, deadlines, late arrivals, and forks.",
+    "manifest": "Steps 7, 15, and 19 validate manifest payloads, objective indexes, and required evidence artifacts.",
+    "merkle": "Step 16 validates batch binding, path length, root recomputation, and duplicate proven content.",
+    "anchor": "Step 17 validates target planning, proofs, manifest binding, deadlines, heads, and independence.",
+    "bundle": "Steps 3, 7, and 18 validate selector commitments, dependencies, ranges, coverage, and scope.",
+    "evidence": "Step 19 recomputes the maximum declared and structurally supported evidence classes.",
+    "journal": "Step 13 requires an AAR-3 action-attempt journal commitment before dispatch, except for the marked life-safety path.",
+    "request": "Step 7 binds an agent_request root to SHA-256 of the exact request claims bstr.",
+    "countersign": "Steps 6-10 verify the mediator signature and credential, then bind the exact action-attempt envelope and command digests.",
+}

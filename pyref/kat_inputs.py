@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .cbor import dumps, loads
+
 ROOT = Path(__file__).resolve().parent.parent
 KAT_DIRECTORIES = (
     ROOT / "kats" / "positive",
@@ -98,3 +100,43 @@ def _prior_path(path: Path) -> Path | None:
         return None
     candidate = path.with_name(path.name.removesuffix(".bundle.cbor") + ".prior.json")
     return candidate if candidate.exists() else None
+
+
+OBJECT_ARTIFACT_CATEGORY = {
+    "anchor-record-envelope": "anchors",
+    "credential-envelope": "credentials",
+    "delegation-envelope": "delegations",
+    "epoch-event-envelope": "epoch_events",
+    "epoch-manifest-envelope": "epoch_manifests",
+    "merkle-batch-envelope": "merkle_batches",
+    "merkle-membership-proof": "merkle_proofs",
+    "receipt-envelope": "receipts",
+    "request-envelope": "requests",
+    "rotation-continuity-envelope": "rotations",
+    "status-snapshot-envelope": "status_snapshots",
+}
+
+
+def _context_for_standalone(raw: bytes, sidecar: dict[str, Any], base_raw: bytes) -> bytes | None:
+    object_type = sidecar.get("object_type")
+    category = OBJECT_ARTIFACT_CATEGORY.get(object_type)
+    if category is None:
+        return None
+    base = loads(base_raw)
+    target = loads(raw)
+    artifacts = base["artifacts"]
+    if any(dumps(item) == raw for item in artifacts[category]):
+        return base_raw
+    artifacts[category].append(target)
+    if category == "merkle_proofs":
+        artifacts[category].sort(key=lambda item: (item["batch_id"], item["leaf_index"]))
+    else:
+        field = {
+            "anchors": "anchor_id", "credentials": "credential_id",
+            "delegations": "delegation_id", "epoch_events": "event_id",
+            "epoch_manifests": "manifest_id", "merkle_batches": "batch_id",
+            "receipts": "receipt_id", "requests": "request_id",
+            "rotations": "rotation_id", "status_snapshots": "snapshot_id",
+        }[category]
+        artifacts[category].sort(key=lambda item: loads(item[0])[field])
+    return dumps(base)
