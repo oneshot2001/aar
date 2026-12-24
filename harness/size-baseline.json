@@ -7,6 +7,6 @@
   "harness/fixtures.ts": 41766,
   "harness/negative-fixtures.ts": 206167,
   "harness/verifier.ts": 137818,
-  "pyref/kat.py": 40511,
+  "pyref/kat.py": 40498,
   "pyref/verifier.py": 120745
 }

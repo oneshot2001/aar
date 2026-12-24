@@ -191,6 +191,63 @@ class SectionAwareDivergences(unittest.TestCase):
                 writer([])
                 self.assert_outside_unchanged(edited, self.path.read_bytes(), heading)
 
+    def test_code_span_values_use_a_delimiter_longer_than_their_backtick_runs(self):
+        self.maxDiff = None
+        self.c1.update(fixture="kats/c1```example.cbor", location="$.`key`", expected={"a`b": "``"}, produced="`")
+        self.c2.update(fixture="`c2`.cbor", expected={"limits": {"``": "`"}}, produced={"limits": {"``": None}})
+        kat_report._write_divergences([self.c1])
+        kat_report._write_c2_divergences([self.c2])
+        report = self.path.read_bytes()
+        self.assertEqual([self.section(report, heading)[1].decode().splitlines() for heading in (
+            "## C1", "## C2 verdict/reason divergences",
+        )], [[
+            "",
+            "### 1. ````kats/c1```example.cbor```` — digest",
+            "",
+            "- Location: `` $.`key` ``",
+            '- Expected: ```{"a`b": "``"}```',
+            '- Produced: ``"`"``',
+            "- Spec sentence(s) relied on:",
+            "",
+            "  > Recompute the digest.",
+            "",
+            "- Ambiguity hypothesis: C1 example hypothesis.",
+            "",
+        ], [
+            "",
+            "### 1. `` `c2`.cbor ``",
+            "",
+            '- Expected: ```{"limits": {"``": "`"}}```',
+            '- Produced: ```{"limits": {"``": null}}```',
+            "- Spec sentence(s) relied on:",
+            "",
+            "  > First failure wins. No verifier may continue to a later step and substitute its reason for an earlier failure.",
+            "",
+            "  > The first failure determines the verdict.",
+            "",
+            "- Ambiguity hypothesis: C2 example hypothesis.",
+        ]])
+
+    def test_c2_hypothesis_puts_a_declared_limit_name_in_a_code_span(self):
+        path = kat.ROOT / "kats/positive/stateful/d87-retained-superset.bundle.cbor"
+        sidecar = json.loads(kat._sidecar_path(path).read_text(encoding="utf-8"))
+        self.assertIsInstance(sidecar, dict)
+        self.assertEqual(sidecar["name"], "d87-retained-superset")
+        self.assertEqual(sidecar["expected_result"], "conformant")
+        self.assertIsNone(sidecar["expected_code"])
+        declared = self.path.with_name("declared.json")
+        declared.write_text(json.dumps({**sidecar, "expected_limits": {"_a`b_": "wrong-value"}}), encoding="utf-8")
+        with patch.object(kat, "_c2_fixture_paths", return_value=[path]), \
+                patch.object(kat, "_sidecar_path", return_value=declared), \
+                patch.object(kat, "C2_RESULTS_PATH", self.path.with_name("results-c2.json")):
+            output = kat.run_c2()
+        hypothesis = 'Result, code and observations agree. The fixture and pyref disagree on the declared limit ``"_a`b_"``.'
+        lines = self.path.read_text(encoding="utf-8").splitlines()
+        self.assertEqual([
+            [item["ambiguity_hypothesis"] for item in output["divergences"]],
+            [line for line in lines if line.startswith("- Ambiguity hypothesis: ")],
+        ], [[hypothesis], ["- Ambiguity hypothesis: " + hypothesis]])
+
 
 class StatefulProperties(unittest.TestCase):
     def test_prior_state_supplied_but_history_phase_not_reached_reads_skipped(self):

@@ -14,7 +14,7 @@ from . import hashes
 from .cbor import CBORError, dumps, loads
 from .crypto import TEST_KEYS_BY_KID, TEST_SCALARS, key_id, sign_es256
 from .kat_inputs import KAT_DIRECTORIES, RELYING_PARTY_DIRECTORY, _bundle_path, _c2_fixture_paths, _context_for_standalone, _fixture_paths, _inputs_path, _prior_path, _rp_inputs, _sidecar_path
-from .kat_report import STEP_SPEC, _divergence, _divergence_hypothesis, _stateful, _write_c2_divergences, _write_divergences
+from .kat_report import STEP_SPEC, _code, _divergence, _divergence_hypothesis, _stateful, _write_c2_divergences, _write_divergences
 from .verifier import Evaluation, evaluate
 
 
@@ -742,8 +742,7 @@ def run_c2() -> dict[str, Any]:
                     limit_rule = (
                         "The `verdict-limits` schema of spec/CONFORMANCE.md defines each signed limit name "
                         "and the values it may take.",
-                        "Result, code and observations agree. The fixture and pyref disagree on "
-                        f"the declared limit {json.dumps(name)}.",
+                        f"Result, code and observations agree. The fixture and pyref disagree on the declared limit {_code(json.dumps(name))}.",
                     )
             matched = matched and limits_match
             fixture = {

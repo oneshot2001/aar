@@ -161,7 +161,7 @@ function citation(stem: string, name: string): [string, string] {
   if (stem === superset && name === "input_origin_ancestry") {
     return [ancestry, prefix + "`input_origin_ancestry` over the union of slots."];
   }
-  return [schema, prefix + `the declared limit ${JSON.stringify(name)}.`];
+  return [schema, prefix + `the declared limit \`${JSON.stringify(name)}\`.`];
 }
 
 test("pyref.kat C2 cites the rule each declared limit falls under, with the signed value, in both writers", () => {

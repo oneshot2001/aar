@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +64,14 @@ def _report_text(value: Any) -> str:
     return str(value).replace("\r", "\\r").replace("\n", "\\n")
 
 
+def _code(value: Any) -> str:
+    """Markdown code span whose delimiter is longer than every backtick run in the text."""
+    text = _report_text(value)
+    fence = "`" * (max(map(len, re.findall("`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return fence + pad + text + pad + fence
+
+
 def _write_divergences(divergences: list[dict[str, Any]]) -> None:
     lines = [""]
     if not divergences:
@@ -70,11 +79,11 @@ def _write_divergences(divergences: list[dict[str, Any]]) -> None:
     for index, item in enumerate(divergences, 1):
         lines.extend(
             [
-                f"### {index}. `{_report_text(item['fixture'])}` — {_report_text(item['check'])}",
+                f"### {index}. {_code(item['fixture'])} — {_report_text(item['check'])}",
                 "",
-                f"- Location: `{_report_text(item['location'])}`",
-                f"- Expected: `{json.dumps(item['expected'], sort_keys=True)}`",
-                f"- Produced: `{json.dumps(item['produced'], sort_keys=True)}`",
+                f"- Location: {_code(item['location'])}",
+                f"- Expected: {_code(json.dumps(item['expected'], sort_keys=True))}",
+                f"- Produced: {_code(json.dumps(item['produced'], sort_keys=True))}",
                 "- Spec sentence(s) relied on:",
                 "",
                 f"  > {_report_text(item['spec_sentences'][0])}",
@@ -92,10 +101,10 @@ def _write_c2_divergences(divergences: list[dict[str, Any]]) -> None:
         lines.extend(["No verdict, reason-code, class, or determinism divergences recorded.", ""])
     for index, item in enumerate(divergences, 1):
         lines.extend([
-            f"### {index}. `{_report_text(item['fixture'])}`",
+            f"### {index}. {_code(item['fixture'])}",
             "",
-            f"- Expected: `{json.dumps(item['expected'], sort_keys=True)}`",
-            f"- Produced: `{json.dumps(item['produced'], sort_keys=True)}`",
+            f"- Expected: {_code(json.dumps(item['expected'], sort_keys=True))}",
+            f"- Produced: {_code(json.dumps(item['produced'], sort_keys=True))}",
             "- Spec sentence(s) relied on:",
             "",
             "  > First failure wins. No verifier may continue to a later step and substitute its reason for an earlier failure.",
