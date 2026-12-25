@@ -20,8 +20,8 @@ import tempfile
 from pathlib import Path
 
 from .cbor import dumps, loads
-from .kat import KAT_DIRECTORIES, RELYING_PARTY_DIRECTORY, ROOT, _bundle_path, _rp_inputs
-from .kat_inputs import _required_fixtures
+from .kat import KAT_DIRECTORIES, RELYING_PARTY_DIRECTORY, ROOT, _bundle_path, _expected_result, _rp_inputs
+from .kat_inputs import _prior_path, _required_fixtures, _sidecar_path, _stateful_fixture_paths
 from .relying_party import load_policy
 from .verifier import evaluate
 
@@ -86,8 +86,8 @@ def mutate(blob: bytes, path: str, value) -> bytes:
     return dumps([dumps(payload), envelope[1]])
 
 
-def verdict(blob: bytes) -> bytes:
-    return evaluate(blob, evaluated_at=AT, replay_state={"entries": []}).verdict_bytes
+def verdict(blob: bytes, prior: dict | None = None) -> bytes:
+    return evaluate(blob, evaluated_at=AT, prior_state=prior, replay_state={"entries": []}).verdict_bytes
 
 
 def corpus() -> list[tuple[str, str, str, bytes]]:
@@ -108,6 +108,14 @@ def corpus() -> list[tuple[str, str, str, bytes]]:
             sys.exit("engine unsupported: bun not found (demo bundles come from `bun run demo/ep/golden.ts`)")
         items += [(f"demo golden {p.stem}", CORE, "aar-wire-object", p.read_bytes()) for p in sorted(Path(tmp).glob("*.cbor"))]
     items += [(f"{label} verdict", VERDICT, "verdict-envelope", verdict(blob)) for label, _, root, blob in list(items) if root == "aar-wire-object" and loads(blob).__class__ is dict]
+    # The conformant rows C2 runs from kats/*/stateful, each verdict evaluated with the row's own prior state.
+    for path in _stateful_fixture_paths():
+        descriptor = json.loads(_sidecar_path(path).read_text())
+        if descriptor.get("expected_result", _expected_result(descriptor.get("expected_code"))) != "conformant":
+            continue
+        label = str(path.relative_to(ROOT)); blob = path.read_bytes(); prior = _prior_path(path)
+        items.append((label, CORE, "aar-wire-object", blob))
+        items.append((f"{label} verdict", VERDICT, "verdict-envelope", verdict(blob, json.loads(prior.read_text()) if prior else None)))
     # D-83 part 11: conformant rp-* bundles and their policy-mode verdicts; every policy sidecar in CBOR form.
     descriptors = [
         path for path in sorted(RELYING_PARTY_DIRECTORY.glob("rp-*.json"))

@@ -33,14 +33,17 @@ def _fixture_paths() -> list[Path]:
     return sorted(path for directory in KAT_DIRECTORIES for path in _required_fixtures(directory, "*.cbor"))
 
 
-def _c2_fixture_paths() -> list[Path]:
+def _stateful_fixture_paths() -> list[Path]:
     kats = ROOT / "kats"
-    paths = _fixture_paths()
-    paths.extend(_required_fixtures(kats / "negative", "*.cbor"))
     stateful = {kats / "positive" / "stateful", kats / "negative" / "stateful"}
     stateful.update(directory for directory in kats.glob("*/stateful") if directory.is_dir())
-    for directory in sorted(stateful):
-        paths.extend(_required_fixtures(directory, "*.bundle.cbor"))
+    return sorted(path for directory in sorted(stateful) for path in _required_fixtures(directory, "*.bundle.cbor"))
+
+
+def _c2_fixture_paths() -> list[Path]:
+    paths = _fixture_paths()
+    paths.extend(_required_fixtures(ROOT / "kats" / "negative", "*.cbor"))
+    paths.extend(_stateful_fixture_paths())
     paths.extend(_rp_fixture_paths())
     return sorted(paths)
 
