@@ -123,3 +123,71 @@ test("pyref verify --trust-policy refuses a pin that differs from the bundle's t
     rmSync(dir, { recursive: true, force: true });
   }
 }, 180_000);
+
+// Two more ways a pin could go unchecked: the bundle, not the file, carries one entry more, and a run that fails at a
+// step from 7 to 19 (the rows above cover 6 and 20). The extra entry comes last, in ascending order, so comparing only as
+// many entries as the file lists would miss it as well.
+const TWO_HEADS = "the VALID bundle with a second expected head";
+const TWO_NAMES = "the VALID bundle with two life_safety_action_names";
+const BOTH_HEADS = { ...PIN, expected_anchor_heads: [HEAD, { ...HEAD, target_id: "ff".repeat(16) }] };
+const NAMES = ["camera.ptz.preset", "camera.stream.view"];
+const printed = (exit: number, policy: string, result: string, failure: string) => ({
+  exit, stdout: [`Trust policy: ${policy}`, `Result: ${result}`, `First failure: ${failure}`].sort(), stderr: "",
+});
+
+// Failing step, committed bundle that carries the PIN trust inputs, reason.
+const LATER_FAILURES: [number, string, string][] = [
+  [7, "hash-mismatch", "hash/mismatch"],
+  [8, "credential-revoked", "credential/revoked"],
+  [9, "identity-coordinate-equivocation", "identity/coordinate-equivocation"],
+  [10, "receipt-kind-body-mismatch", "receipt/kind-body-mismatch"],
+  [11, "replay-expired", "replay/expired"],
+  [12, "graph-edge-illegal", "graph/edge-illegal"],
+  [13, "delegation-scope", "delegation/scope"],
+  [14, "epoch-fork", "epoch/fork"],
+  [15, "manifest-index-gap", "manifest/index-gap"],
+  [16, "merkle-root-mismatch", "merkle/root-mismatch"],
+  [17, "anchor-submission-late", "anchor/submission-late"],
+  [18, "bundle-selector-interval", "bundle/selector-interval"],
+  [19, "evidence-time-class-unsatisfied", "evidence/time-class-unsatisfied"],
+];
+const MORE_ROWS: [string, string, object | null, object][] = [
+  ["two heads, no pin", TWO_HEADS, null, printed(0, "producer-declared only", "conformant", "none")],
+  ["two heads, matching pin", TWO_HEADS, BOTH_HEADS, printed(0, "externally pinned", "conformant", "none")],
+  ["bundle carries one more expected head", TWO_HEADS, PIN, MISMATCH],
+  ["two life-safety actions, no pin", TWO_NAMES, null, printed(0, "producer-declared only", "conformant", "none")],
+  ["two life-safety actions, matching pin", TWO_NAMES, { ...PIN, life_safety_action_names: NAMES }, printed(0, "externally pinned", "conformant", "none")],
+  ["bundle carries one more life-safety action", TWO_NAMES, { ...PIN, life_safety_action_names: NAMES.slice(0, 1) }, MISMATCH],
+  ...LATER_FAILURES.flatMap(([step, file, reason]): [string, string, object, object][] => [
+    [`step ${step} failure, matching pin`, `kats/negative/${file}.cbor`, PIN, printed(1, "externally pinned", "nonconformant", `step ${step} (${reason})`)],
+    [`step ${step} failure, pin differs`, `kats/negative/${file}.cbor`, withHead({ root: ZERO32 }), MISMATCH],
+  ]),
+];
+
+test("pyref verify --trust-policy refuses a bundle that carries one more head or life-safety action, and a differing pin on failures at steps 7 to 19", () => {
+  const dir = mkdtempSync(join(tmpdir(), "aar-trust-pin-more-"));
+  try {
+    const bundle = decodeCbor(readFileSync(join(root, VALID))) as any;
+    const trust = bundle.trust_inputs;
+    const twoHeads = join(dir, "two-heads.cbor");
+    const twoNames = join(dir, "two-names.cbor");
+    const second = { ...trust.expected_anchor_heads[0], target_id: new Uint8Array(16).fill(255) };
+    writeFileSync(twoHeads, encodeCbor({ ...bundle, trust_inputs: { ...trust, expected_anchor_heads: [...trust.expected_anchor_heads, second] } }));
+    writeFileSync(twoNames, encodeCbor({ ...bundle, trust_inputs: { ...trust, life_safety_action_names: NAMES } }));
+    const actual = MORE_ROWS.map(([name, file, pin]) => {
+      const args = ["python3", "-E", "-B", "-m", "pyref", "verify", file === TWO_HEADS ? twoHeads : file === TWO_NAMES ? twoNames : file, "--at", AT];
+      if (pin !== null) {
+        writeFileSync(join(dir, "pin.json"), JSON.stringify(pin));
+        args.push("--trust-policy", join(dir, "pin.json"));
+      }
+      const run = Bun.spawnSync(args, { cwd: root });
+      const stdout = run.stdout.toString();
+      return JSON.stringify([name, {
+        exit: run.exitCode, stdout: stdout === "" ? "" : stdout.split("\n").filter((line) => SELECTED.test(line)).sort(), stderr: run.stderr.toString(),
+      }]);
+    });
+    expect(actual).toEqual(MORE_ROWS.map(([name, , , expected]) => JSON.stringify([name, expected])));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 180_000);
