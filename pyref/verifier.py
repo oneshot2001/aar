@@ -15,8 +15,9 @@ from typing import Any, Iterable
 from . import dominance, emission_identity, hashes, history, manifest_index, relying_party, retained, verdict
 from .cbor import CBORError, dumps, loads
 from .crypto import N, is_der_ecdsa_signature, parse_p256_spki, verify_es256
-from .field_rules import ACTION_NAMES, FIELD_RULES, INDEPENDENCE_GROUP_RULES, MERKLE_PROOF_RULES, RANGE_PROOF_RULES, \
-    _apply_rules, _check_field, _check_transformations, _type_ok
+from .field_rules import ACTION_NAMES, DECISION_RULES, FIELD_RULES, INDEPENDENCE_GROUP_RULES, INPUT_ORIGINS, \
+    MANIFEST_REFERENCES, MERKLE_PROOF_RULES, RANGE_PROOF_RULES, _apply_rules, _check_field, _check_inference, \
+    _check_transformations, _type_ok
 
 
 MAX_U53 = 9_007_199_254_740_991
@@ -592,7 +593,6 @@ def _raw_mediator_kids(state: State) -> set[bytes]:
     return kids
 
 
-INPUT_ORIGINS = {"principal", "operator_system", "device_sensed", "third_party", "unknown"}
 STATUS_INSTANTS = {"revoked": "revoked_at", "compromised": "compromise_at"}
 # D-81 (6.7.7): the time an object claims for its own signed act. Credentials,
 # delegations, and rotations carry none and take the evaluation time.
@@ -759,22 +759,8 @@ def _schema_payload(category: str, payload: Any) -> dict[str, Any]:
                     if not _type_ok(attestation, "map"):
                         _fail("schema/bad-type", 6)
                     _check_field(attestation, "format", ("axis_signed_video", "c2pa", "other"))
-        if payload["kind"] == "inference" and "origins" in body:
-            origins = body["origins"]
-            if not isinstance(origins, list):
-                _fail("schema/bad-type", 6)
-            if not 1 <= len(origins) <= 5:
-                _fail("schema/out-of-range", 6)
-            for origin in origins:
-                if not isinstance(origin, str):
-                    _fail("schema/bad-type", 6)
-                if origin not in INPUT_ORIGINS:
-                    _fail("schema/enum-unknown", 6)
-            if len(set(origins)) != len(origins):
-                _fail("schema/duplicate-entry", 6)
-            encoded = [dumps(origin) for origin in origins]
-            if encoded != sorted(encoded):
-                _fail("schema/unsorted-set", 6)
+        if payload["kind"] == "inference":
+            _check_inference(body)
         if payload["kind"] == "action_attempt":
             action = body.get("action")
             if not _type_ok(action, "map"):
@@ -816,7 +802,7 @@ def _schema_payload(category: str, payload: Any) -> dict[str, Any]:
         if payload["kind"] == "action_attempt":
             _check_field(body, "disposition", ("eligible_for_dispatch", "not_dispatched"))  # D-90
         if payload["kind"] == "authorization" and _type_ok(body.get("decision"), "map"):
-            _check_field(body["decision"], "decision", ("permit", "deny", "permit_with_approval"))  # D-90
+            _apply_rules(body["decision"], DECISION_RULES)  # D-90, D-91
         if payload["kind"] == "dispatch":
             _check_field(body, "dispatched_at", "uint")
         if payload["kind"] == "outcome_observation":
@@ -1121,10 +1107,10 @@ def _content_commitments(state: State) -> None:
     for envelope in state.envelopes["receipts"]:
         if envelope.payload["kind"] != "inference":
             continue
-        for name in ("prompt_manifest", "retrieval_manifest", "tool_transcript_manifest"):
+        for name in MANIFEST_REFERENCES:
             reference = envelope.payload["body"].get(name)
             if not _type_ok(reference, "map") or not _bstr(reference.get("digest"), 32):
-                continue
+                continue  # only a body step 10 refuses: step 6 typed the rest (D-91)
             supplied = state.payloads_by_digest.get(reference["digest"])
             if supplied is None:
                 _fail("manifest/payload-missing", 7)
@@ -1268,7 +1254,7 @@ def _credential_lifecycle(state: State) -> None:
     for receipt in state.envelopes["receipts"]:
         decision = receipt.payload.get("body", {}).get("decision")
         if not _type_ok(decision, "map") or not isinstance(decision.get("status_snapshot_ids"), list):
-            continue  # a non-array is skipped (harness parity)
+            continue  # another kind's undeclared decision, or a non-map one step 10 refuses
         for snapshot_id in decision["status_snapshot_ids"]:
             if not _bstr(snapshot_id, 32) or snapshot_id not in snapshots:
                 _fail("credential/status-missing", 8)
@@ -2061,6 +2047,9 @@ def _bundle_ranges(state: State) -> None:
     if bundle["coverage"] == "complete":
         if not bundle["ranges"]:
             _fail("bundle/coverage-overclaim", 18)
+        manifest_index.predecessor_overclaim(state, selector["committed_from"])
+        manifest_index.unranged_overclaim(state, bundle["ranges"], selector["committed_from"], selector["committed_until"])
+        manifest_index.unlisted_overclaim(state, selector["committed_from"], selector["committed_until"])
         missing = selected_ids - set(state.receipts_by_id)
         if missing:
             _fail("bundle/selected-receipt-missing", 18)

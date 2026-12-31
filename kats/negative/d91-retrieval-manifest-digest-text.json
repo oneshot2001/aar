@@ -1,0 +1,7 @@
+{
+  "name": "d91-retrieval-manifest-digest-text",
+  "expected_code": "schema/bad-type",
+  "mutation_description": "The inference body's retrieval_manifest.digest is text (receipts re-identified, re-signed, re-indexed).",
+  "expected_result": "nonconformant",
+  "expected_step": 6
+}

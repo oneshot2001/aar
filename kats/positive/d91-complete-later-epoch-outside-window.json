@@ -1,0 +1,8 @@
+{
+  "name": "d91-complete-later-epoch-outside-window",
+  "object_type": "bundle",
+  "expectation": "conformant",
+  "expected_result": "conformant",
+  "expected_code": null,
+  "mutation_description": "Complete coverage with a range over the first carried epoch only; the second epoch's one index entry is committed at committed_until, outside the half-open window, so it needs no range."
+}

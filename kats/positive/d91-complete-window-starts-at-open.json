@@ -1,0 +1,8 @@
+{
+  "name": "d91-complete-window-starts-at-open",
+  "object_type": "bundle",
+  "expectation": "conformant",
+  "expected_result": "conformant",
+  "expected_code": null,
+  "mutation_description": "Complete coverage from the second the only carried epoch opens; its manifest names an uncarried predecessor, which the window does not reach."
+}

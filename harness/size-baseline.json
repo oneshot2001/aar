@@ -5,8 +5,8 @@
   "demo/ep/wire-builder.ts": 37622,
   "demo/run-scenario.ts": 22087,
   "harness/fixtures.ts": 41766,
-  "harness/negative-fixtures.ts": 206167,
-  "harness/verifier.ts": 137818,
+  "harness/negative-fixtures.ts": 204993,
+  "harness/verifier.ts": 137325,
   "pyref/kat.py": 40498,
-  "pyref/verifier.py": 120745
+  "pyref/verifier.py": 120356
 }

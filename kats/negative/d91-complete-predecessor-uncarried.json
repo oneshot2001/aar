@@ -1,0 +1,7 @@
+{
+  "name": "d91-complete-predecessor-uncarried",
+  "expected_code": "bundle/coverage-overclaim",
+  "mutation_description": "Complete coverage from one second before the only carried epoch opens, while its signed manifest names a predecessor the bundle leaves out.",
+  "expected_result": "nonconformant",
+  "expected_step": 18
+}

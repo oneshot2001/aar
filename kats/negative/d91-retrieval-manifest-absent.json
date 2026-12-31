@@ -1,0 +1,7 @@
+{
+  "name": "d91-retrieval-manifest-absent",
+  "expected_code": "schema/missing-field",
+  "mutation_description": "The inference body's retrieval_manifest is absent (receipts re-identified, re-signed, re-indexed).",
+  "expected_result": "nonconformant",
+  "expected_step": 6
+}

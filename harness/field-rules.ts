@@ -2,13 +2,14 @@
 // bounded schema table and its apply helpers, moved out of verifier.ts unchanged.
 // pyref/field_rules.py mirrors this module.
 import { CborValue } from "./cbor";
-import { ArtifactKind, B1Failure, failure, Obj, object, uint } from "./verifier";
+import { ArtifactKind, B1Failure, compareEncoded, failure, Obj, object, uint } from "./verifier";
 
 // D-88: the three action-name productions and delegation-scope actions.
 export const ACTION_NAMES = ["camera.stream.view", "camera.ptz.preset"];
 export const TIME_CLASSES = ["asserted", "boot_bound", "externally_anchored"];
 export const PROVENANCE_CLASSES = ["self_asserted", "proxy_captured", "provider_attested"];
 export const OUTCOME_LEVELS = ["accepted", "dispatched", "device_acknowledged", "independently_sensed", "contradicted", "unknown"];
+export const INPUT_ORIGINS = ["principal", "operator_system", "device_sensed", "third_party", "unknown"];
 const TRANSFORMATION_OPERATIONS = ["decode", "crop", "embed", "ocr", "truncate", "retrieve", "normalize", "render", "redact"];
 // A rule whose kind is a rule list is applied to every member of the array at
 // its path; each member must be a text-keyed map (amendment b: array members).
@@ -32,6 +33,11 @@ export const RANGE_PROOF_RULES: readonly FieldRule[] = [
   [["entries"], "array"], [["entries"], RANGE_ITEM_RULES],
   [["left_boundary"], "map", true], [["left_boundary"], RANGE_ITEM_RULES], [["right_boundary"], "map", true], [["right_boundary"], RANGE_ITEM_RULES],
 ];
+// D-91: an inference body's canonical manifest references; media_type and byte_length are step 7's.
+export const MANIFEST_REFERENCES = ["prompt_manifest", "retrieval_manifest", "tool_transcript_manifest"] as const;
+const INFERENCE_RULES: readonly FieldRule[] = MANIFEST_REFERENCES.flatMap((name): FieldRule[] => [[[name], "map"], [[name, "digest"], "bstr32"]]);
+// D-90, D-91: a map-shaped decision record; the members of status_snapshot_ids are step 8's.
+export const DECISION_RULES: readonly FieldRule[] = [[["decision"], ["permit", "deny", "permit_with_approval"]], [["status_snapshot_ids"], "array"]];
 const isRuleList = (kind: FieldKind): kind is readonly FieldRule[] => Array.isArray(kind) && kind.length > 0 && Array.isArray(kind[0]);
 // D-82 part 8: the bounded step-6 schema table. Rules are in CDDL field order
 // within each production; kind is a scalar type or a closed enum. A
@@ -122,7 +128,7 @@ export function applyRules(payload: Obj, rules: readonly FieldRule[], path: stri
       }
       continue;
     }
-    const issue = checkField(container, fieldPath[fieldPath.length - 1]!, kind, `${path}.${fieldPath.slice(0, -1).join(".")}`, optional, step);
+    const issue = checkField(container, fieldPath[fieldPath.length - 1]!, kind, [path, ...fieldPath.slice(0, -1)].join("."), optional, step);
     if (issue) return issue;
   }
   return undefined;
@@ -135,5 +141,22 @@ export function checkTransformations(transforms: CborValue[], path: string): B1F
     const issue = checkField(transform, "operation", TRANSFORMATION_OPERATIONS, `${path}[${index}]`);
     if (issue) return issue;
   }
+  return undefined;
+}
+
+// D-91: the manifest references of a body carrying step 10's inference markers (any other body is receipt/kind-body-mismatch
+// there); then D-78's origins set, moved out of verifier.ts unchanged.
+export function checkInference(body: Obj, path: string): B1Failure | undefined {
+  const issue = "model" in body && "conclusion" in body ? applyRules(body, INFERENCE_RULES, path) : undefined;
+  if (issue || !("origins" in body)) return issue;
+  const origins = body.origins;
+  if (!Array.isArray(origins)) return failure(6, "schema/bad-type", `${path}.origins`);
+  if (origins.length < 1 || origins.length > 5) return failure(6, "schema/out-of-range", `${path}.origins`);
+  for (const origin of origins) {
+    if (typeof origin !== "string") return failure(6, "schema/bad-type", `${path}.origins`);
+    if (!INPUT_ORIGINS.includes(origin)) return failure(6, "schema/enum-unknown", `${path}.origins`);
+  }
+  if (new Set(origins).size !== origins.length) return failure(6, "schema/duplicate-entry", `${path}.origins`);
+  if (origins.some((origin, index) => index > 0 && compareEncoded(origins[index - 1]!, origin) >= 0)) return failure(6, "schema/unsorted-set", `${path}.origins`);
   return undefined;
 }

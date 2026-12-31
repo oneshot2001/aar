@@ -1,0 +1,7 @@
+{
+  "name": "d91-complete-epoch-manifest-uncarried",
+  "expected_code": "bundle/coverage-overclaim",
+  "mutation_description": "Complete coverage with a range over the only carried manifest; one carried receipt in the window belongs to a second owner's epoch, whose manifest the bundle does not carry.",
+  "expected_result": "nonconformant",
+  "expected_step": 18
+}

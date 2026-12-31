@@ -1,0 +1,8 @@
+{
+  "name": "d91-complete-early-window-no-predecessor",
+  "object_type": "bundle",
+  "expectation": "conformant",
+  "expected_result": "conformant",
+  "expected_code": null,
+  "mutation_description": "Complete coverage from one second before the only carried epoch opens; its manifest names no predecessor, so no epoch is left out."
+}

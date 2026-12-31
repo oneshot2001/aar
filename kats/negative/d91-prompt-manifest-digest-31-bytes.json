@@ -1,0 +1,7 @@
+{
+  "name": "d91-prompt-manifest-digest-31-bytes",
+  "expected_code": "schema/digest-size",
+  "mutation_description": "The inference body's prompt_manifest.digest is 31 bytes (receipts re-identified, re-signed, re-indexed).",
+  "expected_result": "nonconformant",
+  "expected_step": 6
+}

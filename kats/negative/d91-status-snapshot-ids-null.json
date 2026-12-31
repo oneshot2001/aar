@@ -1,0 +1,7 @@
+{
+  "name": "d91-status-snapshot-ids-null",
+  "expected_code": "schema/bad-type",
+  "mutation_description": "Every authorization decision's status_snapshot_ids is null (commitments recomputed and carried); it must be an array.",
+  "expected_result": "nonconformant",
+  "expected_step": 6
+}

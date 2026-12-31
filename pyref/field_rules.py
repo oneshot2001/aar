@@ -10,11 +10,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from .cbor import dumps
+
 # D-88: the three action-name productions and delegation-scope actions.
 ACTION_NAMES = ("camera.stream.view", "camera.ptz.preset")
 TIME_CLASSES = ("asserted", "boot_bound", "externally_anchored")
 PROVENANCE_CLASSES = ("self_asserted", "proxy_captured", "provider_attested")
 OUTCOME_LEVELS = ("accepted", "dispatched", "device_acknowledged", "independently_sensed", "contradicted", "unknown")
+INPUT_ORIGINS = {"principal", "operator_system", "device_sensed", "third_party", "unknown"}
 TRANSFORMATION_OPERATIONS = ("decode", "crop", "embed", "ocr", "truncate", "retrieve", "normalize", "render", "redact")
 # D-82 part 8: the bounded step-6 schema table. Rules are (path, kind, optional)
 # in CDDL field order within each production; kind is a scalar type or a closed
@@ -44,6 +47,11 @@ RANGE_PROOF_RULES = (
     (("left_boundary",), "map", True), (("left_boundary",), RANGE_ITEM_RULES, False),
     (("right_boundary",), "map", True), (("right_boundary",), RANGE_ITEM_RULES, False),
 )
+# D-91: an inference body's canonical manifest references; media_type and byte_length are step 7's.
+MANIFEST_REFERENCES = ("prompt_manifest", "retrieval_manifest", "tool_transcript_manifest")
+INFERENCE_RULES = tuple(rule for name in MANIFEST_REFERENCES for rule in (((name,), "map", False), ((name, "digest"), "bstr32", False)))
+# D-90, D-91: a map-shaped decision record; the members of status_snapshot_ids are step 8's.
+DECISION_RULES = ((("decision",), ("permit", "deny", "permit_with_approval"), False), (("status_snapshot_ids",), "array", False))
 FIELD_RULES: dict[str, tuple[tuple[tuple[str, ...], Any, bool], ...]] = {
     "rotations": ((("effective_at",), "uint", False), (("continuity_sequence",), "uint", False)),
     "delegations": ((("not_before",), "uint", False), (("not_after",), "uint", False), (("use",), ("one_time", "reusable"), False)),
@@ -158,6 +166,30 @@ def _check_transformations(transforms: Any) -> None:
     for transform in transforms:
         if isinstance(transform, dict) and all(isinstance(key, str) for key in transform):
             _check_field(transform, "operation", TRANSFORMATION_OPERATIONS)
+
+
+def _check_inference(body: dict[str, Any]) -> None:
+    """D-91: the manifest references of a body carrying step 10's inference markers (any other body is
+    receipt/kind-body-mismatch there); then D-78's origins set, moved out of ``verifier`` unchanged."""
+    if "model" in body and "conclusion" in body:
+        _apply_rules(body, INFERENCE_RULES)
+    if "origins" not in body:
+        return
+    origins = body["origins"]
+    if not isinstance(origins, list):
+        verifier._fail("schema/bad-type", 6)
+    if not 1 <= len(origins) <= 5:
+        verifier._fail("schema/out-of-range", 6)
+    for origin in origins:
+        if not isinstance(origin, str):
+            verifier._fail("schema/bad-type", 6)
+        if origin not in INPUT_ORIGINS:
+            verifier._fail("schema/enum-unknown", 6)
+    if len(set(origins)) != len(origins):
+        verifier._fail("schema/duplicate-entry", 6)
+    encoded = [dumps(origin) for origin in origins]
+    if encoded != sorted(encoded):
+        verifier._fail("schema/unsorted-set", 6)
 
 
 from . import verifier  # noqa: E402 last, so either module may be imported first

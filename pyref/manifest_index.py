@@ -1,4 +1,4 @@
-"""CONFORMANCE step 15, manifest index (D-54 order), then D-87 rule 0.
+"""CONFORMANCE step 15, manifest index (D-54 order), then D-87 rule 0; and step 18's three D-91 coverage checks.
 
 The per-manifest checks moved out of ``verifier`` unchanged; in-bundle
 membership (rule 0) is the last rule of the step. ``harness/manifest-index.ts``
@@ -66,3 +66,38 @@ def manifest_index(state: verifier.State) -> None:
         ids = listed.get((binding["epoch_owner_kid"], binding["epoch_id"]))
         if ids is not None and envelope.payload["receipt_id"] not in ids:
             verifier._fail("manifest/receipt-unindexed", 15)
+
+
+def predecessor_overclaim(state: verifier.State, committed_from: int) -> None:
+    """D-91, step 18 under complete: each carried owner's first manifest (lowest opened_at, the head of
+    step 14's chain) that names a predecessor must open no later than the window starts."""
+    first: dict[bytes, dict[str, Any]] = {}
+    for envelope in state.envelopes["epoch_manifests"]:
+        manifest = envelope.payload
+        known = first.get(manifest["epoch_owner_kid"])
+        if known is None or manifest["opened_at"] < known["opened_at"]:
+            first[manifest["epoch_owner_kid"]] = manifest
+    for manifest in first.values():
+        if "predecessor_manifest_digest" in manifest and manifest["opened_at"] > committed_from:
+            verifier._fail("bundle/coverage-overclaim", 18)
+
+
+def unranged_overclaim(state: verifier.State, ranges: list[dict[str, Any]], committed_from: int, committed_until: int) -> None:
+    """D-91, step 18 under complete: every carried manifest with an index entry in the selector's
+    half-open window, whatever its kind, subject or issuer, must be named by a range."""
+    ranged = {item["manifest_id"] for item in ranges}
+    for envelope in state.envelopes["epoch_manifests"]:
+        manifest = envelope.payload
+        in_window = any(committed_from <= entry["committed_at"] < committed_until for entry in manifest["receipt_index"]["entries"])
+        if in_window and manifest["manifest_id"] not in ranged:
+            verifier._fail("bundle/coverage-overclaim", 18)
+
+
+def unlisted_overclaim(state: verifier.State, committed_from: int, committed_until: int) -> None:
+    """D-91, step 18 under complete: a carried receipt committed in the selector's half-open window must belong
+    to an epoch whose manifest is carried; without that index nobody can tell what else the epoch holds."""
+    listed = {(envelope.payload["epoch_owner_kid"], envelope.payload["epoch_id"]) for envelope in state.envelopes["epoch_manifests"]}
+    for envelope in state.envelopes["receipts"]:
+        binding = envelope.payload["binding"]
+        if committed_from <= envelope.payload["emission"]["committed_at"] < committed_until and (binding["epoch_owner_kid"], binding["epoch_id"]) not in listed:
+            verifier._fail("bundle/coverage-overclaim", 18)

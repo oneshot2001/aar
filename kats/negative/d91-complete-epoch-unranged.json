@@ -1,0 +1,7 @@
+{
+  "name": "d91-complete-epoch-unranged",
+  "expected_code": "bundle/coverage-overclaim",
+  "mutation_description": "Complete coverage with two carried epochs and a range over the second only; the first epoch's signed index lists a receipt in the window that the bundle does not carry.",
+  "expected_result": "nonconformant",
+  "expected_step": 18
+}

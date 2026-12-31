@@ -1,0 +1,7 @@
+{
+  "name": "d91-tool-transcript-manifest-digest-absent",
+  "expected_code": "schema/missing-field",
+  "mutation_description": "The inference body's tool_transcript_manifest has no digest (receipts re-identified, re-signed, re-indexed).",
+  "expected_result": "nonconformant",
+  "expected_step": 6
+}

@@ -5,7 +5,7 @@ import { buildCountersignFixtures } from "./countersign-fixtures";
 import { promotedProofWithDomain, promotedRoot, rfc6962Leaf } from "./merkle";
 import { TEST_KEYS, TestKeyName } from "./testkeys";
 import { object, clone, same, artifacts, payload, cose, protectedMap, signerFor, contentType, resign, mutateArtifact, mutateReceipt, mutateReceiptWhere, sortArtifacts, compare, recalcSelector, recalcTrust, modifyCose, receiptList, keepReceipts, withoutField, rebuildEventChain, rfcRootFromProof, rebuildManifest, addSecondEpoch, flipSignature, relinkEventChain, mutateLastEvent, mutateMerkleBatch, addManifestWithAnchor, crossEpochChild, addTopLevelDelegation } from "./mutate";
-import { mutateEmbeddedDelegation, receiptBy, reindexCarried, replaceReceipt, rewriteD78Receipts } from "./mutate-graph";
+import { indexProofs, makeCompleteRange, mutateEmbeddedDelegation, receiptBy, reindexCarried, replaceReceipt, rewriteD78Receipts } from "./mutate-graph";
 
 type Obj = Record<string, CborValue>;
 
@@ -280,27 +280,6 @@ function nest(n: number): CborValue { let value: CborValue = []; for (let i = 1;
 // Probe-test entry point (verifier.test.ts): the embedded-delegation mutator with cascade.
 export function mutateEmbeddedDelegationForProbe(bundle: Obj, mutation: (value: Obj) => void): void {
   mutateEmbeddedDelegation(bundle, mutation);
-}
-
-function indexProofs(manifest: Obj): Obj[] {
-  const index = manifest.receipt_index as Obj;
-  const entries = index.entries as Obj[];
-  const leaves = entries.map((entry) => domainHash("AAR-MANIFEST-INDEX-LEAF-v1", entry));
-  return entries.map((entry, leafIndex) => ({
-    entry: clone(entry),
-    inclusion: { tree_size: entries.length, leaf_index: leafIndex, siblings: promotedProofWithDomain(leaves, leafIndex, "AAR-MANIFEST-INDEX-NODE-v1") },
-  }));
-}
-
-function makeCompleteRange(bundle: Obj): void {
-  const manifest = payload((artifacts(bundle).epoch_manifests as CborValue[])[0]!);
-  const selector = bundle.selector as Obj;
-  const proofs = indexProofs(manifest).filter((wrapped) => {
-    const entry = wrapped.entry as Obj;
-    return (entry.committed_at as number) >= (selector.committed_from as number) && (entry.committed_at as number) < (selector.committed_until as number);
-  });
-  bundle.coverage = "complete";
-  bundle.ranges = [{ manifest_id: manifest.manifest_id!, selector_commitment: bundle.selector_commitment!, tree_size: (manifest.receipt_index as Obj).leaf_count!, ...(proofs.length === 0 ? {} : { first_leaf_index: (proofs[0]!.entry as Obj).leaf_index! }), entries: proofs }];
 }
 
 // D-77 fixtures use genuine signatures and valid content IDs unless step 6

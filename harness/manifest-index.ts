@@ -1,6 +1,6 @@
 // CONFORMANCE step 15, manifest index: the per-manifest checks in D-54 order, then
-// D-87 rule 0 (in-bundle membership) last. Moved out of verifier.ts unchanged
-// except for rule 0. pyref/manifest_index.py mirrors this module.
+// D-87 rule 0 (in-bundle membership) last; and step 18's three D-91 coverage checks. Moved out of verifier.ts unchanged
+// except for rule 0 and the D-91 checks. pyref/manifest_index.py mirrors this module.
 import { equalBytes, toHex } from "./cbor";
 import { domainHash } from "./crypto";
 import { promotedRoot } from "./merkle";
@@ -52,6 +52,40 @@ export function validateManifestIndexes(parsed: Parsed): B1Failure | undefined {
     const binding = receipt.payload.binding as Obj;
     const ids = listed.get(epochKey(binding.epoch_owner_kid as Uint8Array, binding.epoch_id as number));
     if (ids !== undefined && !ids.has(toHex(receipt.payload.receipt_id as Uint8Array))) return failure(15, "manifest/receipt-unindexed", "receipt.binding");
+  }
+  return undefined;
+}
+
+// D-91, step 18 under complete: each carried owner's first manifest (lowest opened_at, the head of
+// step 14's chain) that names a predecessor must open no later than the window starts.
+export function predecessorOverclaim(parsed: Parsed, committedFrom: number): B1Failure | undefined {
+  const first = new Map<string, Obj>();
+  for (const { payload } of parsed.epoch_manifest) {
+    const owner = toHex(payload.epoch_owner_kid as Uint8Array); const known = first.get(owner);
+    if (known === undefined || (payload.opened_at as number) < (known.opened_at as number)) first.set(owner, payload);
+  }
+  for (const manifest of first.values()) if (manifest.predecessor_manifest_digest !== undefined && (manifest.opened_at as number) > committedFrom) return failure(18, "bundle/coverage-overclaim", "epoch_manifest.predecessor_manifest_digest");
+  return undefined;
+}
+
+// D-91, step 18 under complete: every carried manifest with an index entry in the selector's
+// half-open window, whatever its kind, subject or issuer, must be named by a range.
+export function unrangedOverclaim(parsed: Parsed, ranges: Obj[], committedFrom: number, committedUntil: number): B1Failure | undefined {
+  const ranged = new Set(ranges.map((range) => toHex(range.manifest_id as Uint8Array)));
+  for (const { payload } of parsed.epoch_manifest) {
+    const inWindow = ((payload.receipt_index as Obj).entries as Obj[]).some((entry) => (entry.committed_at as number) >= committedFrom && (entry.committed_at as number) < committedUntil);
+    if (inWindow && !ranged.has(toHex(payload.manifest_id as Uint8Array))) return failure(18, "bundle/coverage-overclaim", "bundle.ranges");
+  }
+  return undefined;
+}
+
+// D-91, step 18 under complete: a carried receipt committed in the selector's half-open window must belong to
+// an epoch whose manifest is carried; without that index nobody can tell what else the epoch holds.
+export function unlistedOverclaim(parsed: Parsed, committedFrom: number, committedUntil: number): B1Failure | undefined {
+  const listed = new Set(parsed.epoch_manifest.map(({ payload }) => epochKey(payload.epoch_owner_kid as Uint8Array, payload.epoch_id as number)));
+  for (const { payload } of parsed.receipt) {
+    const binding = payload.binding as Obj; const committedAt = (payload.emission as Obj).committed_at as number;
+    if (committedAt >= committedFrom && committedAt < committedUntil && !listed.has(epochKey(binding.epoch_owner_kid as Uint8Array, binding.epoch_id as number))) return failure(18, "bundle/coverage-overclaim", "receipt.binding");
   }
   return undefined;
 }

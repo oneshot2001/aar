@@ -2701,3 +2701,98 @@ stay open.
 
 The declared spec becomes v0.4.3. Every signed verdict re-pins; the decoded
 old/new delta is `docs/verifier-delta-audit-v0.4.3.md`.
+
+## D-91 — A broken reference, or `complete` over an omitted, unranged or unlisted epoch, is refused, not skipped
+
+**Decision.** Five checks, the same in both verifiers.
+(1) At step 6, before `origins`, when an inference body carries both `model` and
+`conclusion` (the members step 10 knows an inference body by), its
+`prompt_manifest`, `retrieval_manifest` and `tool_transcript_manifest`, in that
+order, MUST each be a text-keyed map whose `digest` is a 32-byte bstr. An absent
+member is `schema/missing-field`, a wrong type (`null` included) is
+`schema/bad-type`, and a wrong length is `schema/digest-size`. `media_type` and
+`byte_length` stay with step 7. Any other body under `inference` stays
+`receipt/kind-body-mismatch` at step 10, and step 7 goes on skipping a malformed
+reference in it.
+(2) At step 6, after `decision.decision`, a map-shaped decision record's
+`status_snapshot_ids` MUST be present (`schema/missing-field`) and an array
+(`schema/bad-type`). Its members are not judged there: one that names no carried
+snapshot, whatever its type, stays `credential/status-missing` at step 8.
+(3) At step 18, under `complete`, after the check that a range is present and
+before any selected entry is resolved: for each carried owner, the primary
+manifest with the lowest `opened_at` (the first of step 14's chain) MUST NOT
+both carry a `predecessor_manifest_digest` and open after the selector's
+`committed_from`. The failure is `bundle/coverage-overclaim`. An `opened_at`
+equal to or before `committed_from` passes, and `valid_subset` is untouched.
+Every carried owner counts, not only one a range names.
+(4) At step 18, under `complete`, right after (3): every carried epoch manifest
+whose `receipt_index` has at least one entry in the selector's half-open window
+(`committed_from <= committed_at < committed_until`), whatever that entry's
+kind, subject or issuer, MUST be named by a range. The failure is
+`bundle/coverage-overclaim`. A carried manifest with no entry in the window
+needs no range, and `valid_subset` is untouched.
+(5) At step 18, under `complete`, right after (4): every carried receipt whose
+`emission.committed_at` is in that window, selected or not, MUST have a
+`binding` that names the owner and `epoch_id` of a carried epoch manifest. The
+failure is `bundle/coverage-overclaim`. A carried receipt outside the window
+needs no manifest here, and `valid_subset` is untouched.
+All five checks apply to a D-87 retained bundle too, which runs steps 1 to 19
+like any other: one that overclaims `complete` is refused as a usage error
+(section 5), with no verdict.
+No wire change. Every existing corpus row keeps its result, code, step and bytes,
+so the change shows only in the rows D-91 adds.
+
+**Why.** Both verifiers skipped what they could not read. A manifest reference
+whose `digest` was not a 32-byte bstr was never resolved, and a decision whose
+`status_snapshot_ids` was not an array cited no status. Six malformed or absent
+references and four malformed or absent status lists all verified `conformant`,
+although an unknown 32-byte digest was already `manifest/payload-missing`. A
+signer could therefore turn off either check by breaking the field that asks for
+it. Leaving the field out has the same effect as breaking it, so absence fails
+too. `complete` was granted to a bundle whose own signed manifest named an
+earlier epoch the bundle did not carry, over a window that began before the
+first carried epoch opened. The bundle did not show whether the omitted epoch
+reached into that window. It was also granted while a carried epoch had no range.
+Step 18 looks for missing receipts only among the entries the ranges carry, so a
+producer could drop a receipt its own signed index lists, leave that epoch's
+range out, and still be told `complete`. Leaving out the whole manifest had the
+same effect: a carried receipt could belong to a second owner's epoch, with no
+index in the bundle to say what else that epoch holds. The CDDL comment on `coverage` already
+says the ranges span the interval and every matching index entry has its
+receipt.
+
+**Alternatives considered.** Report a malformed reference as
+`manifest/payload-missing` at step 7 (rejected: every digest the step-6 table
+types fails there with a schema code, and step 7's code says a well-formed
+digest names nothing). Fail only a malformed value and let an absent one pass (rejected: the
+CDDL requires all four members, and omission would sidestep the check). Apply
+(1) to every body under `inference` (rejected: a body of another kind would then
+fail on a missing reference before step 10 could say it is the wrong body, and
+the pinned row `receipt-kind-body-mismatch` would change its code). Judge the
+members of `status_snapshot_ids` at step 6 as well (left to the step-6 traversal
+item: a pinned row puts a bad member at step 8). Refuse `complete` for any
+named, uncarried predecessor (rejected: when the first carried epoch already
+covers the start of the window, the omitted epoch closed before it). Count only
+owners a range names (rejected: the producer chooses the ranges, so it could
+leave out the one that shows the gap). Require a range for every carried
+manifest (rejected: one with no entry in the window has nothing to show, and a
+later epoch may be carried for its chain alone). Require a manifest for every
+carried receipt, in the window or not (rejected: an ancestor from before the
+window says nothing about what is missing inside it). A new failure code (rejected:
+`bundle/coverage-overclaim` already says `complete` claims more than the bundle
+shows).
+
+**Residuals.** No coverage check can see a gap at the end of the window: no
+carried manifest names its successor, so an epoch left out after the last
+carried one leaves no trace in the bundle. Nor does an owner with no carried
+manifest and no carried receipt in the window. A producer that leaves out
+`predecessor_manifest_digest` is not caught, because (3) reads the manifest
+alone: no step compares it, or the manifest's `opened_at`, with the open event's own
+`predecessor_manifest_digest` and `occurred_at`. (3) also refuses a producer
+whose earlier epoch closed before the window and whose next one opened after the
+window started. Carrying the earlier manifest and its events is the remedy; with
+no entry in the window it needs no range. The time rule assumes one owner's epochs do not overlap, which
+no step checks; an omitted epoch that ran past the opening of the next one could
+still hold receipts inside the window. The other fields the step-6 traversal
+does not reach stay open in the BACKLOG item, the `0*64` bound on
+`status_snapshot_ids` among them.

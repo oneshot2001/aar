@@ -4,9 +4,9 @@ import { failure, isFailure } from "./failure";
 import { domainHash, hash, P256_HALF_ORDER, signatureScalars } from "./crypto";
 import { checkPriorEmissions, validateEmission } from "./emission-identity";
 import { retainedMembership, validateHistory } from "./history";
-import { validateManifestIndexes } from "./manifest-index";
+import { predecessorOverclaim, unlistedOverclaim, unrangedOverclaim, validateManifestIndexes } from "./manifest-index";
 import { validateDominance } from "./dominance";
-import { ACTION_NAMES, applyRules, checkField, checkTransformations, FIELD_RULES, INDEPENDENCE_GROUP_RULES, MERKLE_PROOF_RULES, OUTCOME_LEVELS, PROVENANCE_CLASSES, RANGE_PROOF_RULES, TIME_CLASSES } from "./field-rules";
+import { ACTION_NAMES, applyRules, checkField, checkInference, checkTransformations, DECISION_RULES, FIELD_RULES, INDEPENDENCE_GROUP_RULES, INPUT_ORIGINS, MANIFEST_REFERENCES, MERKLE_PROOF_RULES, OUTCOME_LEVELS, PROVENANCE_CLASSES, RANGE_PROOF_RULES, TIME_CLASSES } from "./field-rules";
 import { loadRetained, Retained } from "./retained";
 import { rfc6962Leaf, verifyPromotedProof, verifyRfc6962Consistency, verifyRfc6962Inclusion } from "./merkle";
 import { acceptRoots, Configuration, signerUses, verifierIdentity } from "./relying-party";
@@ -97,7 +97,6 @@ interface InputOriginReport {
 }
 
 type InputOriginLimit = "not_evaluated" | "not_declared" | "partially_declared" | "declared_only";
-const INPUT_ORIGINS = ["principal", "operator_system", "device_sensed", "third_party", "unknown"];
 
 const LIMITS = {
   bundleBytes: 16_777_216,
@@ -716,17 +715,7 @@ export function parseEnvelope(entry: CborValue, kind: ArtifactKind, path: string
         }
       }
     }
-    if (payloadValue.kind === "inference" && "origins" in body) {
-      const origins = body.origins;
-      if (!Array.isArray(origins)) return failure(6, "schema/bad-type", `${path}.payload.body.origins`);
-      if (origins.length < 1 || origins.length > 5) return failure(6, "schema/out-of-range", `${path}.payload.body.origins`);
-      for (const origin of origins) {
-        if (typeof origin !== "string") return failure(6, "schema/bad-type", `${path}.payload.body.origins`);
-        if (!INPUT_ORIGINS.includes(origin)) return failure(6, "schema/enum-unknown", `${path}.payload.body.origins`);
-      }
-      if (new Set(origins).size !== origins.length) return failure(6, "schema/duplicate-entry", `${path}.payload.body.origins`);
-      if (origins.some((origin, index) => index > 0 && compareEncoded(origins[index - 1]!, origin) >= 0)) return failure(6, "schema/unsorted-set", `${path}.payload.body.origins`);
-    }
+    if (payloadValue.kind === "inference" && (issue = checkInference(body, `${path}.payload.body`))) return issue;
     if (payloadValue.kind === "action_attempt") {
       if (!object(body.action)) return failure(6, "schema/bad-type", `${path}.payload.body.action`);
       if ((issue = checkField(body.action, "action_name", ACTION_NAMES, `${path}.payload.body.action`))) return issue; // D-88
@@ -750,7 +739,7 @@ export function parseEnvelope(entry: CborValue, kind: ArtifactKind, path: string
       }
     }
     if (payloadValue.kind === "action_attempt" && (issue = checkField(body, "disposition", ["eligible_for_dispatch", "not_dispatched"], `${path}.payload.body`))) return issue; // D-90
-    if (payloadValue.kind === "authorization" && object(body.decision) && (issue = checkField(body.decision, "decision", ["permit", "deny", "permit_with_approval"], `${path}.payload.body.decision`))) return issue; // D-90
+    if (payloadValue.kind === "authorization" && object(body.decision) && (issue = applyRules(body.decision, DECISION_RULES, `${path}.payload.body.decision`))) return issue; // D-90, D-91
     if (payloadValue.kind === "dispatch" && (issue = checkField(body, "dispatched_at", "uint", `${path}.payload.body`))) return issue;
     if (payloadValue.kind === "outcome_observation") {
       if ((issue = checkField(body, "observed_at", "uint", `${path}.payload.body`))) return issue;
@@ -998,9 +987,9 @@ function validateContent(bundle: Obj, parsed: Parsed): B1Failure | undefined {
   for (const entry of parsed.receipt) {
     if (entry.payload.kind !== "inference") continue;
     const body = entry.payload.body as Obj;
-    for (const name of ["prompt_manifest", "retrieval_manifest", "tool_transcript_manifest"]) {
+    for (const name of MANIFEST_REFERENCES) {
       const reference = body[name];
-      if (!object(reference) || !bytes(reference.digest, 32)) continue;
+      if (!object(reference) || !bytes(reference.digest, 32)) continue; // only a body step 10 refuses: step 6 typed the rest (D-91)
       const supplied = manifests.get(toHex(reference.digest));
       if (supplied === undefined) return failure(7, "manifest/payload-missing", `receipt.body.${name}`);
       if (supplied.media_type !== reference.media_type) return failure(7, "manifest/media-type-mismatch", `receipt.body.${name}`);
@@ -1149,8 +1138,8 @@ function validateCredentialLifecycle(bundle: Obj, parsed: Parsed, configuration:
   for (const receipt of parsed.receipt) {
     if (receipt.payload.kind !== "authorization") continue;
     const decision = (receipt.payload.body as Obj).decision;
-    if (!object(decision) || !Array.isArray(decision.status_snapshot_ids)) continue;
-    for (const id of decision.status_snapshot_ids) if (!parsed.status.some((status) => same(status.payload.snapshot_id, id))) return failure(8, "credential/status-missing", "receipt.body.decision.status_snapshot_ids");
+    if (!object(decision)) continue;
+    for (const id of decision.status_snapshot_ids as CborValue[]) if (!parsed.status.some((status) => same(status.payload.snapshot_id, id))) return failure(8, "credential/status-missing", "receipt.body.decision.status_snapshot_ids");
   }
   return undefined;
 }
@@ -1698,6 +1687,10 @@ function validateRanges(bundle: Obj, parsed: Parsed, observations: string[]): B1
   }
   if (bundle.coverage === "complete") {
     if ((bundle.ranges as CborValue[]).length === 0) return failure(18, "bundle/coverage-overclaim", "bundle.coverage");
+    const gap = predecessorOverclaim(parsed, selector.committed_from as number)
+      ?? unrangedOverclaim(parsed, bundle.ranges as Obj[], selector.committed_from as number, selector.committed_until as number)
+      ?? unlistedOverclaim(parsed, selector.committed_from as number, selector.committed_until as number);
+    if (gap) return gap;
     for (const id of selectedIds) if (!carriedReceipts.has(id)) return failure(18, "bundle/selected-receipt-missing", "bundle.artifacts.receipts");
     const reachable = new Set(selectedIds); const queue = [...selectedIds];
     while (queue.length > 0) {

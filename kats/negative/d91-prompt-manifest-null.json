@@ -1,0 +1,7 @@
+{
+  "name": "d91-prompt-manifest-null",
+  "expected_code": "schema/bad-type",
+  "mutation_description": "The inference body's prompt_manifest is null (receipts re-identified, re-signed, re-indexed).",
+  "expected_result": "nonconformant",
+  "expected_step": 6
+}

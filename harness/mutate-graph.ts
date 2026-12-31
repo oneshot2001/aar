@@ -3,7 +3,7 @@
 // receipt cascade. Extracted unchanged in behaviour (Packet D, Stage C).
 import { CborValue, toHex } from "./cbor";
 import { domainHash } from "./crypto";
-import { promotedRoot } from "./merkle";
+import { promotedProofWithDomain, promotedRoot } from "./merkle";
 import { Obj, artifacts, clone, compare, payload, rebuildManifest, receiptList, resign, sortArtifacts } from "./mutate";
 
 export function receiptBy(bundle: Obj, predicate: (value: Obj) => boolean): CborValue {
@@ -146,4 +146,28 @@ export function reindexCarried(bundle: Obj): void {
       .map((entry, leaf_index) => ({ ...entry, leaf_index }));
     m.receipt_index = { ...index, entries, root: promotedRoot(entries.map((entry) => domainHash("AAR-MANIFEST-INDEX-LEAF-v1", entry)), "AAR-MANIFEST-INDEX-NODE-v1") };
   }, true);
+}
+
+// Moved from negative-fixtures.ts: one full-interval range per manifest (by default the first carried
+// one), every entry with its index inclusion proof, under coverage "complete".
+export function indexProofs(manifest: Obj): Obj[] {
+  const index = manifest.receipt_index as Obj;
+  const entries = index.entries as Obj[];
+  const leaves = entries.map((entry) => domainHash("AAR-MANIFEST-INDEX-LEAF-v1", entry));
+  return entries.map((entry, leafIndex) => ({
+    entry: clone(entry),
+    inclusion: { tree_size: entries.length, leaf_index: leafIndex, siblings: promotedProofWithDomain(leaves, leafIndex, "AAR-MANIFEST-INDEX-NODE-v1") },
+  }));
+}
+
+export function makeCompleteRange(bundle: Obj, manifests: Obj[] = [payload((artifacts(bundle).epoch_manifests as CborValue[])[0]!)]): void {
+  const selector = bundle.selector as Obj;
+  bundle.coverage = "complete";
+  bundle.ranges = manifests.map((manifest) => {
+    const proofs = indexProofs(manifest).filter((wrapped) => {
+      const entry = wrapped.entry as Obj;
+      return (entry.committed_at as number) >= (selector.committed_from as number) && (entry.committed_at as number) < (selector.committed_until as number);
+    });
+    return { manifest_id: manifest.manifest_id!, selector_commitment: bundle.selector_commitment!, tree_size: (manifest.receipt_index as Obj).leaf_count!, ...(proofs.length === 0 ? {} : { first_leaf_index: (proofs[0]!.entry as Obj).leaf_index! }), entries: proofs };
+  });
 }

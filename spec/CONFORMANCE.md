@@ -126,7 +126,17 @@ normative as the step order itself (D-54).
       value `schema/enum-unknown`, in that order after `principal_type`,
       D-73). Unknown principal-type text is
       `schema/enum-unknown` at step 6, before content-ID validation.
-      For an inference body, an `origins` value that is not an array is
+      For an inference body that carries both `model` and `conclusion`,
+      `prompt_manifest`, `retrieval_manifest` and
+      `tool_transcript_manifest`, in that order and before `origins`, are each
+      a text-keyed map (absent is `schema/missing-field`, any other value
+      `schema/bad-type`) whose `digest` is a 32-byte bstr (absent is
+      `schema/missing-field`, a non-bstr `schema/bad-type`, another length
+      `schema/digest-size`); their `media_type` and `byte_length` are judged
+      at step 7 (D-91). The references of a body under `inference` without both
+      members are not judged here: that body is `receipt/kind-body-mismatch` at
+      step 10, and step 7 resolves only those of its references that are maps
+      with a 32-byte `digest`. For any inference body, an `origins` value that is not an array is
       `schema/bad-type`; empty or longer than five entries is
       `schema/out-of-range`; a non-text member is `schema/bad-type`; a member
       outside `input-origin` is `schema/enum-unknown`; a member repeated
@@ -148,7 +158,10 @@ normative as the step order itself (D-54).
       of a normalized action, a command manifest, and a map-shaped delegation
       `scope`'s array `actions` (D-88); an authorization decision record's
       `decision`, when `decision` is a text-keyed map (a non-map `decision`
-      stays `schema/bad-type` at step 10), and an action attempt's
+      stays `schema/bad-type` at step 10), followed by that record's
+      `status_snapshot_ids`, for presence and then for being an array (D-91;
+      a member that names no carried snapshot, whatever its type, stays
+      `credential/status-missing` at step 8), and an action attempt's
       `disposition`, after its action names (D-90); epoch event `event`;
       manifest `close_reason`, `late_arrival_policy`, and `fork_policy`;
       transformation `operation`; `phase`; `format`; `reversibility`; outcome
@@ -559,7 +572,8 @@ normative as the step order itself (D-54).
     manifest's `predecessor_manifest_digest` MUST equal SHA-256 of the
     preceding carried manifest's payload bstr (`epoch/predecessor-mismatch`);
     a predecessor that names no carried manifest is not itself a defect in a
-    `valid_subset` bundle (amendment w). Sequence span and count are judged
+    `valid_subset` bundle (amendment w); under `complete`, step 18 refuses it
+    when the window starts before that manifest opens (D-91). Sequence span and count are judged
     here: the open event's `first_epoch_seq` and the close event's
     `last_epoch_seq` MUST equal the manifest's `sequence_span`, and the close
     event's `item_count`, the manifest's `item_count`, and the index's
@@ -625,7 +639,19 @@ normative as the step order itself (D-54).
     root (`bundle/range-proof-invalid`), then require correct left/right
     temporal boundaries (`bundle/range-boundary`); then evaluate the selector;
     require every selected entry and its closed
-    graph. Under `complete`, a carried receipt that is not reachable from a
+    graph. Under `complete`, at least one range is required, and then, before
+    any selected entry is resolved, each carried owner's first manifest (the
+    lowest `opened_at`, the first of step 14's chain) that carries a
+    `predecessor_manifest_digest` MUST have an `opened_at` no later than the
+    selector's `committed_from`: a later one leaves the start of the window
+    uncovered while naming an earlier epoch the bundle does not carry. Every carried owner counts, whether or not a
+    range names its manifest. Then every carried manifest whose index has at
+    least one entry in the half-open window (`committed_from <= committed_at <
+    committed_until`), whatever that entry's kind, subject or issuer, MUST be
+    named by a range; a manifest with no entry in the window needs none. Then
+    every carried receipt whose `emission.committed_at` is in that window,
+    selected or not, MUST have a `binding` that names the owner and `epoch_id`
+    of a carried manifest. Each failure is `bundle/coverage-overclaim` (D-91). Under `complete`, a carried receipt that is not reachable from a
     selected receipt is judged by its objective index entry: an entry outside
     the selector, or no entry at all, is `bundle/artifact-out-of-scope`
     (amendment aj). Per D-19, a range's `entries` MUST carry every objective index entry in
@@ -937,7 +963,7 @@ one input has several defects, section 2 selects the first verifier code.
 | `bundle/range-proof-invalid` | An entry or boundary inclusion proof fails against the manifest index root. |
 | `bundle/selected-receipt-missing` | A matching objective index entry has no carried receipt under `complete`. |
 | `bundle/dependency-missing` | A selected receipt's required request/graph/credential/manifest dependency is absent. |
-| `bundle/coverage-overclaim` | `complete` is asserted without complete producer-declared index ranges and closure. |
+| `bundle/coverage-overclaim` | `complete` is asserted without any range, while a carried owner's first manifest names a predecessor and opens after the window starts, while a carried manifest with an index entry in the window is named by no range, or while a carried receipt in the window belongs to an epoch whose manifest is not carried (D-91). |
 | `bundle/artifact-out-of-scope` | `complete` bundle carries a receipt outside its selector that is not reachable as a dependency of a selected receipt. |
 | `evidence/time-class-unsatisfied` | Declared time class omits its required boot ID or fails the prior-epoch anchor relationship. |
 | `evidence/provenance-class-unsatisfied` | Inference lacks provenance evidence, a different kind carries it, or the declared class omits a required capture/provider attestation ID. |
