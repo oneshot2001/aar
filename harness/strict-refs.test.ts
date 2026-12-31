@@ -66,6 +66,7 @@ const CASES: [name: string, expected: Outcome, mutation: (bundle: Obj) => void][
     makeCompleteRange(b, [manifestOf(b, 42)]);
   }],
   ["nothing missing, but an epoch with entries in the window has no range", fail("bundle/coverage-overclaim", 18), (b) => { nextEpoch(b); only43(b); }],
+  ["an unranged epoch before a missing selected receipt", fail("bundle/coverage-overclaim", 18), (b) => { nextEpoch(b); dropSelectedLeaf(b); makeCompleteRange(b, [manifestOf(b, 42)]); }],
   ["the missing receipt with both epochs ranged", fail("bundle/selected-receipt-missing", 18), (b) => { nextEpoch(b); dropSelectedLeaf(b); both42and43(b); }],
   ["the missing receipt and the unranged epoch under valid_subset", PASS, (b) => { nextEpoch(b); dropSelectedLeaf(b); only43(b); b.coverage = "valid_subset"; }],
   ["an unranged epoch whose only entry in the window is committed at committed_from", fail("bundle/coverage-overclaim", 18), (b) => {

@@ -94,5 +94,10 @@ So a v0.4.3 `conformant` can differ under v0.4.4 for a pyref verdict on a bundle
 with a wrong proof size, for a harness verdict on the GB-1 shapes, and for either
 verifier on the D-91 shapes.
 
+A bundle that was already nonconformant can also report a different first failure.
+A D-91 reference or status-list defect now fires at step 6, before `origins` and
+before any later step. A D-91 coverage defect now fires at step 18 before
+`bundle/selected-receipt-missing` and `bundle/artifact-out-of-scope`.
+
 Corpus after re-pin: 611 rows (`pyref/results-c2.json`), 611 matched, 611
 deterministic, 0 divergences.
