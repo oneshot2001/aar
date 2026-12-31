@@ -25,7 +25,9 @@ Without `--trust-policy`, pyref validates against the trust inputs carried by
 the producer in the bundle and labels them `producer-declared only`. Supplying
 `--trust-policy` pins those inputs to an operator-controlled local JSON file;
 the file must match the bundle values exactly, apart from evaluation time,
-which always comes from `--at`.
+which always comes from `--at`. The report labels a file that was compared and
+matches `externally pinned`. If a step from 1 to 5 fails, the file is not
+compared with the bundle, and the label is `pin supplied, not compared`.
 
 ## Trust-policy JSON
 

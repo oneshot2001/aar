@@ -224,13 +224,13 @@ def _check_policy_pin(raw: bytes, policy: dict[str, Any]) -> None:
         )
 
 
-def _print_evaluation(bundle_path: Path, at: int, evaluation: Evaluation, policy_pinned: bool,
+def _print_evaluation(bundle_path: Path, at: int, evaluation: Evaluation, trust_label: str,
                       configuration: Configuration | None) -> None:
     print("AAR offline verification report")
     print(f"Bundle: {bundle_path}")
     print(f"Evaluation time: {at}")
     print("Network: not used (all inputs are local)")
-    print(f"Trust policy: {'externally pinned' if policy_pinned else 'producer-declared only'}")
+    print(f"Trust policy: {trust_label}")
     print("Verifier identity: " + ("corpus test key" if configuration is None
                                    else f"relying-party policy (digest {configuration.policy_digest.hex()})"))
     print(f"Result: {evaluation.result}")
@@ -321,9 +321,15 @@ def _verify(args: argparse.Namespace) -> int:
         configured_trust_policy=policy,
         configuration=configuration,
     )
-    if policy is not None and (evaluation.result == "conformant" or evaluation.step > 5):
+    # One branch both compares the pin and names it, so the label says what was done with the file.
+    if policy is None:
+        trust_label = "producer-declared only"
+    elif evaluation.result == "conformant" or evaluation.step > 5:
         _check_policy_pin(raw, policy)
-    _print_evaluation(args.bundle, args.at, evaluation, policy is not None, configuration)
+        trust_label = "externally pinned"
+    else:
+        trust_label = "pin supplied, not compared"
+    _print_evaluation(args.bundle, args.at, evaluation, trust_label, configuration)
     return {
         "conformant": EXIT_CONFORMANT,
         "nonconformant": EXIT_NONCONFORMANT,
@@ -361,7 +367,7 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("bundle", type=Path, metavar="BUNDLE.cbor")
     verify.add_argument(
         "--trust-policy", type=Path, metavar="FILE",
-        help="JSON policy pin; must exactly match the bundle-carried trust inputs",
+        help="JSON policy pin; must exactly match the bundle-carried trust inputs (not compared if a step from 1 to 5 fails)",
     )
     verify.add_argument(
         "--prior-state", type=Path, metavar="FILE",
