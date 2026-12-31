@@ -2796,3 +2796,10 @@ no step checks; an omitted epoch that ran past the opening of the next one could
 still hold receipts inside the window. The other fields the step-6 traversal
 does not reach stay open in the BACKLOG item, the `0*64` bound on
 `status_snapshot_ids` among them.
+
+The declared spec becomes v0.4.4. Every signed verdict re-pins; the decoded
+old/new delta is `docs/verifier-delta-audit-v0.4.4.md`. The version also covers
+the earlier changes since v0.4.3 that had not moved it: the forged-failure fix
+(BACKLOG GB-1), the CBOR tag-run crash (GB-2), the reason code for an
+undecodable COSE item (GB-5), the range-proof size check (GB-6) and D-82
+amendment (ar).
