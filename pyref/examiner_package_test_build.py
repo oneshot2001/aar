@@ -43,10 +43,13 @@ class FullBuild(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         root = cls.root = Path(cls.tmp.name)
-        pick, _ = ep.select_specimen(CORPUS / "aar", CORPUS, "q6358")
+        pick, rows = ep.select_specimen(CORPUS / "aar", CORPUS, "q6358")
         inputs = cls.inputs = root / "inputs"
         inputs.mkdir()
-        facts = {**FACTS, "verified_against": {"bundle_digest": pick["bundle_digest"]}}
+        # The corpus is live, so the allowed actions are the ones it holds; the refusal is test_asserts_binding's job.
+        actions = sorted({row["tool_action"] for row in rows if row["exit"] == 0})
+        facts = {**FACTS, "asserts": {"no_conformant_tool_action_other_than": actions},
+                 "verified_against": {"bundle_digest": pick["bundle_digest"]}}
         (inputs / "specimen-facts.json").write_text(json.dumps(facts))
         (inputs / "acquisition.json").write_text(json.dumps(ACQUISITION))
         assert ep.build(CORPUS / "aar", CORPUS, CORPUS, inputs, root / "first", "q6358") == 0
