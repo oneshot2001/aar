@@ -82,22 +82,25 @@ const FILES = ["e1f72cacebdb05a982a70c4da29c066055dc0985f9ad8ba77a4eeba2cb428481
 
 // Report lines of a matching file. The last ones say which --prior-state and --policy the verdict names: by default neither.
 // How the report words the identity without --policy is an open question in BACKLOG.md, so that line is not compared.
-const SHOWN = /^(?:Trust policy|Result|First failure): |^Verifier identity: relying-party policy \(digest |^    (?:prior_emissions|replay_state|relying_party_policy)_digest: /;
+const SHOWN = /^(?:Trust policy|Result|First failure): |^Verifier identity: relying-party policy \(digest |^    (?:prior_emissions|replay_state|retained_epochs|relying_party_policy)_digest: /;
 const NONE = "00".repeat(32);
 const NO_REPLAY = "b217149cd2c27124493cbbd074ffa3eb295bf2882121fb29b62b9577e345cf26";
 const NO_EMISSIONS = "f8b20749c9cd6fe2849081aebd853e62e62eea4fc39b469d28f623a710da8066";
+// sha256 of the deterministic CBOR of ["AAR-VERDICT-RETAINED-v1", { bundles: [] }] (D-87 part 6): no run here supplies retained_epochs.
+const NO_RETAINED = "829f7eb0dc0c8d9f52cce38fda5f93c301f9556bc5cc17cd131a4b1bb762824b";
 const POLICY_DIGEST = "b54d6682b6b49d545b876aae635c1fa4787989ff9fd9ade90565db86ecaf9f36";
-const report = (exit: number, result: string, failure: string, { emissions = NONE, replay = NONE, policy = NONE } = {}) => ({
+const report = (exit: number, result: string, failure: string, { emissions = NONE, replay = NONE, retained = NONE, policy = NONE } = {}) => ({
   exit, stderr: "", stdout: [
     "Trust policy: externally pinned", `Result: ${result}`, `First failure: ${failure}`,
     ...(policy === NONE ? [] : [`Verifier identity: relying-party policy (digest ${policy})`]),
-    `    prior_emissions_digest: ${emissions}`, `    replay_state_digest: ${replay}`, `    relying_party_policy_digest: ${policy}`,
+    `    prior_emissions_digest: ${emissions}`, `    replay_state_digest: ${replay}`, `    retained_epochs_digest: ${retained}`,
+    `    relying_party_policy_digest: ${policy}`,
   ].sort(),
 });
 const VALID = "positive/bundle-valid-subset";
 const PRIOR = ["--prior-state", "PRIOR"];
 const POLICY = ["--policy", "kats/relying-party/rp-positive-strict-subset.policy.json", "--signing-key", "kats/relying-party/rp-verifier.key"];
-const WITH_PRIOR = { emissions: NO_EMISSIONS, replay: NO_REPLAY };
+const WITH_PRIOR = { emissions: NO_EMISSIONS, replay: NO_REPLAY, retained: NO_RETAINED };
 const WITH_BOTH = { ...WITH_PRIOR, policy: POLICY_DIGEST };
 const failing = (step: number, name: string, reason: string): [string, string, object, string[], object] =>
   [`step ${step}`, `negative/${name}`, PIN, [], report(1, "nonconformant", `step ${step} (${reason})`)];
@@ -123,7 +126,7 @@ const RUNS: [string, string, object, string[], object][] = [
   failing(18, "bundle-selector-interval", "bundle/selector-interval"),
   failing(19, "evidence-time-class-unsatisfied", "evidence/time-class-unsatisfied"),
   ["step 20", "negative/stateful/d86-history-reuse-outranks-rollback.bundle", PIN, ["--prior-state", "kats/negative/stateful/d86-history-reuse-outranks-rollback.prior.json"],
-    report(1, "nonconformant", "step 20 (identity/reuse)", { emissions: "8a74b7abb182957fe1274fbefc97336014a79e5e4397bd195f2829244070705d", replay: NO_REPLAY })],
+    report(1, "nonconformant", "step 20 (identity/reuse)", { emissions: "8a74b7abb182957fe1274fbefc97336014a79e5e4397bd195f2829244070705d", replay: NO_REPLAY, retained: NO_RETAINED })],
   ["indeterminate at step 6", "negative/key-not-found", PIN, [], report(3, "indeterminate", "step 6 (key/not-found)")],
   ["indeterminate at step 17", VALID, OTHER_HEAD, [], report(3, "indeterminate", "step 17 (anchor/head-missing)")],
   ["indeterminate at step 20", "negative/repair-d82-verifier-key-not-found", PIN, [], report(3, "indeterminate", "step 20 (key/not-found)")],
