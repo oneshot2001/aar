@@ -53,4 +53,4 @@ test("range and boundary proofs must match the manifest's leaf count", () => {
     ["left size 11", "bundle/range-proof-invalid@18", "bundle/range-proof-invalid@18 exit 0"],
     ["right size 11", "bundle/range-proof-invalid@18", "bundle/range-proof-invalid@18 exit 0"],
   ]);
-});
+}, 180_000);

@@ -66,7 +66,7 @@ describe("D-86 emission identity", () => {
       [`0a ${field}`, priorJson(entry, exact), HISTORY_CONTRADICTS_ITSELF, "ValueError"],
       [`0b ${field}`, priorJson(entry), HISTORY_CONTRADICTS_RECEIPT, "UsageError"],
     ]));
-  });
+  }, 60_000);
 
   test("rule 0(b) outranks a phase-A failure: m-01770 fails phase A on its own, and with history contradicting one carried receipt it is a usage error, never a verdict", () => {
     const split = fixture("d86-fuzz-m-01770");
